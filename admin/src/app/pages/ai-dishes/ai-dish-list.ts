@@ -1,0 +1,279 @@
+import { DatePipe } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDialog } from '@angular/material/dialog';
+import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
+
+import { AdminApi } from '../../core/admin-api.service';
+import { errorMessage } from '../../core/errors';
+import { AI_STATUS_LABEL, AdminAiDish, AiDishStatus } from '../../core/models';
+import { ConfirmData, ConfirmDialog } from '../../shared/confirm-dialog';
+import { AiDishDialog } from './ai-dish-dialog';
+
+type Filter = AiDishStatus | 'ALL';
+
+/**
+ * Dishes written by the AI. Users who cook one to the end and like it make it
+ * TRUSTED automatically; here the admin can approve, reject or hide any of them.
+ */
+@Component({
+  selector: 'app-ai-dish-list',
+  imports: [
+    DatePipe,
+    MatTableModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatIconModule,
+    MatMenuModule,
+    MatTooltipModule,
+    MatProgressBarModule,
+  ],
+  template: `
+    <div class="page-header">
+      <div>
+        <h1>أكلات الذكاء الاصطناعي</h1>
+        <div class="sub">
+          بتتحفظ تلقائي من اقتراحات الـ AI · بتبقى "موثوقة" لما الناس تطبخها للآخر وتعجبهم
+        </div>
+      </div>
+      <span class="grow"></span>
+      <mat-button-toggle-group
+        [value]="filter()"
+        (change)="setFilter($event.value)"
+        aria-label="فلتر الحالة"
+        hideSingleSelectionIndicator
+      >
+        @for (f of filters; track f.value) {
+          <mat-button-toggle [value]="f.value">
+            {{ f.label }}
+            @if (counts()[f.value]; as n) {
+              <span class="count">{{ n }}</span>
+            }
+          </mat-button-toggle>
+        }
+      </mat-button-toggle-group>
+    </div>
+
+    @if (loading()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+
+    <div class="table-wrap">
+      <table mat-table [dataSource]="filtered()">
+        <ng-container matColumnDef="name">
+          <th mat-header-cell *matHeaderCellDef>الأكلة</th>
+          <td mat-cell *matCellDef="let r">
+            <button class="name" (click)="open(r)" [attr.aria-label]="'عرض ' + r.dish.name">
+              <span class="swatch" [style.background]="r.dish.cardColor"></span>
+              <span>
+                <strong>{{ r.dish.name }}</strong>
+                <span class="muted small">
+                  {{ r.dish.subtitle }} · {{ r.dish.ingredients.length }} مكون ·
+                  {{ r.dish.steps.length }} خطوة
+                </span>
+              </span>
+            </button>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="status">
+          <th mat-header-cell *matHeaderCellDef>الحالة</th>
+          <td mat-cell *matCellDef="let r">
+            <span class="tag status" [class]="r.status.toLowerCase()">{{ statusLabel[r.status] }}</span>
+            @if (r.adminLocked) {
+              <mat-icon class="lock" matTooltip="انت اللي اخترت الحالة دي: القواعد التلقائية مش هتغيّرها">
+                lock
+              </mat-icon>
+            }
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="usage">
+          <th mat-header-cell *matHeaderCellDef>الاستخدام</th>
+          <td mat-cell *matCellDef="let r" class="usage">
+            <span matTooltip="عدد مرات الاقتراح"><mat-icon>auto_awesome</mat-icon>{{ r.timesSuggested }}</span>
+            <span matTooltip="أجهزة طبختها للآخر"><mat-icon>skillet</mat-icon>{{ r.completions }}</span>
+            <span matTooltip="نجحت معاهم" class="up">👍 {{ r.likes }}</span>
+            <span matTooltip="منفعتش" class="down">👎 {{ r.dislikes }}</span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="source">
+          <th mat-header-cell *matHeaderCellDef>المصدر</th>
+          <td mat-cell *matCellDef="let r" class="muted">
+            {{ r.provider }}<br />
+            <span class="small">{{ r.createdAt | date: 'd/M/yyyy' }}</span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="actions">
+          <th mat-header-cell *matHeaderCellDef></th>
+          <td mat-cell *matCellDef="let r" class="actions">
+            @if (r.status !== 'TRUSTED') {
+              <button matIconButton (click)="setStatus(r, 'TRUSTED')" matTooltip="وافق واعرضها للكل" aria-label="وافق">
+                <mat-icon>verified</mat-icon>
+              </button>
+            }
+            <button matIconButton [matMenuTriggerFor]="menu" aria-label="المزيد">
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #menu="matMenu">
+              <button mat-menu-item (click)="open(r)"><mat-icon>visibility</mat-icon> عرض الوصفة</button>
+              @if (r.status !== 'REJECTED') {
+                <button mat-menu-item (click)="setStatus(r, 'REJECTED')"><mat-icon>thumb_down</mat-icon> ارفض</button>
+              }
+              @if (r.status !== 'HIDDEN') {
+                <button mat-menu-item (click)="setStatus(r, 'HIDDEN')"><mat-icon>visibility_off</mat-icon> اخفي</button>
+              }
+              @if (r.adminLocked) {
+                <button mat-menu-item (click)="setStatus(r, 'PENDING')">
+                  <mat-icon>lock_open</mat-icon> رجّعها للقواعد التلقائية
+                </button>
+              }
+              <button mat-menu-item (click)="remove(r)"><mat-icon>delete_outline</mat-icon> امسح</button>
+            </mat-menu>
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="columns"></tr>
+        <tr mat-row *matRowDef="let row; columns: columns"></tr>
+        <tr class="mat-row" *matNoDataRow>
+          <td class="mat-cell empty" [attr.colspan]="columns.length">
+            {{ loading() ? 'بنحمّل…' : 'مفيش أكلات هنا لسه. هتظهر أول ما حد يستخدم ✨ في التطبيق.' }}
+          </td>
+        </tr>
+      </table>
+    </div>
+  `,
+  styles: `
+    .count {
+      margin-inline-start: 6px; font-size: 12px; padding: 0 7px; border-radius: 10px;
+      background: var(--mat-sys-surface-container-highest);
+    }
+    .name {
+      display: flex; align-items: center; gap: 12px; color: inherit; text-align: start;
+      background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+    }
+    .name strong { display: block; }
+    .small { font-size: 12px; }
+    .swatch { width: 36px; height: 36px; border-radius: 12px; flex-shrink: 0; }
+    .status.pending { background: #fff1c7; color: #6b4e00; }
+    .status.trusted { background: var(--brand-lime); color: #0c0c0e; }
+    .status.rejected { background: #ffd9cf; color: #8a2a12; }
+    .status.hidden { background: var(--mat-sys-surface-container-highest); }
+    .lock { font-size: 16px; width: 16px; height: 16px; vertical-align: middle; margin-inline-start: 4px; }
+    .usage { white-space: nowrap; }
+    .usage span { display: inline-flex; align-items: center; gap: 3px; margin-inline-end: 12px; }
+    .usage mat-icon { font-size: 16px; width: 16px; height: 16px; color: var(--mat-sys-on-surface-variant); }
+    .actions { white-space: nowrap; text-align: end; }
+    .empty { padding: 32px; text-align: center; color: var(--mat-sys-on-surface-variant); }
+  `,
+})
+export class AiDishListPage {
+  private readonly api = inject(AdminApi);
+  private readonly dialog = inject(MatDialog);
+  private readonly snack = inject(MatSnackBar);
+
+  protected readonly columns = ['name', 'status', 'usage', 'source', 'actions'];
+  protected readonly statusLabel: Record<string, string> = AI_STATUS_LABEL;
+  protected readonly filters: { value: Filter; label: string }[] = [
+    { value: 'PENDING', label: 'مستنية' },
+    { value: 'TRUSTED', label: 'موثوقة' },
+    { value: 'REJECTED', label: 'مرفوضة' },
+    { value: 'HIDDEN', label: 'مخفية' },
+    { value: 'ALL', label: 'الكل' },
+  ];
+
+  protected readonly rows = signal<AdminAiDish[]>([]);
+  protected readonly loading = signal(true);
+  protected readonly filter = signal<Filter>('PENDING');
+  protected readonly filtered = computed(() => {
+    const f = this.filter();
+    return f === 'ALL' ? this.rows() : this.rows().filter((r) => r.status === f);
+  });
+  protected readonly counts = computed(() => {
+    const c: Record<string, number> = { ALL: this.rows().length };
+    for (const r of this.rows()) c[r.status] = (c[r.status] ?? 0) + 1;
+    return c;
+  });
+
+  constructor() {
+    this.load();
+  }
+
+  protected setFilter(value: Filter): void {
+    this.filter.set(value);
+  }
+
+  private load(): void {
+    this.loading.set(true);
+    this.api.aiDishes().subscribe({
+      next: (list) => {
+        this.rows.set(list);
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        this.loading.set(false);
+        this.snack.open(errorMessage(e), 'تمام', { duration: 5000 });
+      },
+    });
+  }
+
+  protected open(row: AdminAiDish): void {
+    this.dialog
+      .open<AiDishDialog, AdminAiDish, AiDishStatus>(AiDishDialog, { data: row, width: '620px' })
+      .afterClosed()
+      .subscribe((status) => {
+        if (status) this.setStatus(row, status);
+      });
+  }
+
+  protected setStatus(row: AdminAiDish, status: AiDishStatus): void {
+    this.api.setAiDishStatus(row.id, status).subscribe({
+      next: () => {
+        this.rows.update((list) =>
+          list.map((r) =>
+            r.id === row.id ? { ...r, status, adminLocked: status !== 'PENDING' } : r,
+          ),
+        );
+        const msg: Record<AiDishStatus, string> = {
+          TRUSTED: `"${row.dish.name}" بقت موثوقة وهتظهر للكل في التطبيق`,
+          REJECTED: `"${row.dish.name}" اترفضت ومش هتتقترح تاني`,
+          HIDDEN: `"${row.dish.name}" اتخفت`,
+          PENDING: `"${row.dish.name}" رجعت للقواعد التلقائية`,
+        };
+        this.snack.open(msg[status], undefined, { duration: 3000 });
+      },
+      error: (e: unknown) => this.snack.open(errorMessage(e), 'تمام', { duration: 5000 }),
+    });
+  }
+
+  protected remove(row: AdminAiDish): void {
+    const data: ConfirmData = {
+      title: `مسح "${row.dish.name}"؟`,
+      message:
+        'هتتمسح هي وتقييماتها. لو الـ AI اقترحها تاني هتتحفظ من جديد. لو عايز تمنعها خالص، استخدم "ارفض".',
+      confirm: 'مسح',
+      danger: true,
+    };
+    this.dialog
+      .open(ConfirmDialog, { data })
+      .afterClosed()
+      .subscribe((ok) => {
+        if (!ok) return;
+        this.api.deleteAiDish(row.id).subscribe({
+          next: () => {
+            this.rows.update((list) => list.filter((r) => r.id !== row.id));
+            this.snack.open('اتمسحت', undefined, { duration: 2500 });
+          },
+          error: (e: unknown) => this.snack.open(errorMessage(e), 'تمام', { duration: 5000 }),
+        });
+      });
+  }
+}

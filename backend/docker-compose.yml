@@ -1,0 +1,27 @@
+# Local PostgreSQL for development.
+# Start:  docker compose up -d
+# Stop:   docker compose down        (add -v to wipe the data)
+# Fixed project name so the container/volume names don't depend on the folder name.
+name: natbokh
+
+services:
+  db:
+    image: postgres:16
+    container_name: natbokh-db
+    environment:
+      POSTGRES_DB: natbokh
+      POSTGRES_USER: natbokh
+      POSTGRES_PASSWORD: natbokh
+    ports:
+      # 5433 on your machine, so it won't clash with a Postgres you may already run on 5432.
+      - "5433:5432"
+    volumes:
+      - natbokh-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U natbokh -d natbokh"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  natbokh-data:

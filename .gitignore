@@ -1,0 +1,24 @@
+# Each project has its own .gitignore (mobile/, backend/). Shared editor files:
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Server secrets
+deploy/.env
+
+# Build output / dependencies (all projects)
+**/node_modules/
+**/target/
+**/dist/
+**/.angular/
+**/build/
+**/.dart_tool/
+
+# Secrets — never commit
+backend/config/
+**/.env
+!deploy/.env.example
+*.pem
+*.key
+*_private

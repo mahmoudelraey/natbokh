@@ -1,0 +1,244 @@
+<div class="page-header">
+  <a matIconButton routerLink="/dishes" aria-label="رجوع"><mat-icon>arrow_forward</mat-icon></a>
+  <div>
+    <h1>{{ isNew() ? 'أكلة جديدة' : 'تعديل ' + (preview().name) }}</h1>
+    <div class="sub">بعد الحفظ هتظهر في الموبايل مع أول فتح للتطبيق.</div>
+  </div>
+  <span class="grow"></span>
+  <a matButton routerLink="/dishes">إلغاء</a>
+  <button matButton="filled" (click)="save()" [disabled]="saving() || loading()">
+    <mat-icon>save</mat-icon> حفظ
+  </button>
+</div>
+
+@if (loading() || saving()) {
+  <mat-progress-bar mode="indeterminate" />
+}
+
+<form class="layout" [formGroup]="form" (ngSubmit)="save()">
+  <div class="main">
+    <!-- Basic info -->
+    <section class="panel">
+      <h2 class="panel-title">البيانات الأساسية</h2>
+      <div class="grid2">
+        <mat-form-field appearance="outline">
+          <mat-label>اسم الأكلة</mat-label>
+          <input matInput formControlName="name" placeholder="كبسة دجاج" />
+          @if (form.controls.name.hasError('required')) {
+            <mat-error>الاسم مطلوب</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>الكود (بالإنجليزي)</mat-label>
+          <input matInput formControlName="id" dir="ltr" placeholder="chicken-kabsa" />
+          <mat-hint>حروف إنجليزي صغيرة وأرقام وشرطة. مش بيتغير بعد الحفظ.</mat-hint>
+          @if (form.controls.id.hasError('pattern')) {
+            <mat-error>مثال صحيح: chicken-kabsa</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="span2">
+          <mat-label>وصف قصير</mat-label>
+          <input matInput formControlName="subtitle" placeholder="طبق رئيسي · سعودي" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>الوقت (دقيقة)</mat-label>
+          <input matInput type="number" min="1" formControlName="minutes" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>عدد الأفراد</mat-label>
+          <input matInput type="number" min="1" formControlName="baseServings" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>المستوى</mat-label>
+          <mat-select formControlName="level">
+            @for (l of levels; track l) {
+              <mat-option [value]="l">{{ l }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <div class="toggle">
+          <mat-slide-toggle formControlName="active">ظاهرة في التطبيق</mat-slide-toggle>
+        </div>
+      </div>
+
+      <div class="chips-row">
+        <div class="label">الوجبات <span class="req">*</span></div>
+        <mat-chip-listbox multiple formControlName="meals" aria-label="الوجبات">
+          @for (m of meals; track m.value) {
+            <mat-chip-option [value]="m.value">
+              <mat-icon matChipAvatar>{{ m.icon }}</mat-icon>{{ m.label }}
+            </mat-chip-option>
+          }
+        </mat-chip-listbox>
+        @if (form.controls.meals.touched && form.controls.meals.invalid) {
+          <div class="err">اختار وجبة واحدة على الأقل</div>
+        }
+      </div>
+
+      <div class="chips-row">
+        <div class="label">المود</div>
+        <mat-chip-listbox multiple formControlName="moods" aria-label="المود">
+          @for (m of moods; track m.value) {
+            <mat-chip-option [value]="m.value">
+              <mat-icon matChipAvatar>{{ m.icon }}</mat-icon>{{ m.label }}
+            </mat-chip-option>
+          }
+        </mat-chip-listbox>
+      </div>
+    </section>
+
+    <!-- Ingredients -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">المكونات</h2>
+        <span class="muted small">مش لاقي مكون؟ ضيفه من <a routerLink="/ingredients">صفحة المكونات</a></span>
+      </div>
+
+      @for (line of lines.controls; track line; let i = $index) {
+        <div class="line" [formGroup]="line">
+          <span class="index">{{ i + 1 }}</span>
+          <mat-form-field appearance="outline" class="ing" subscriptSizing="dynamic">
+            <mat-label>المكون</mat-label>
+            <mat-select formControlName="name">
+              @for (ing of ingredients(); track ing.id) {
+                <mat-option [value]="ing.name">
+                  {{ ing.emoji ?? '' }} {{ ing.name }}
+                  @if (ing.staple) { <span class="muted small">· أساسي</span> }
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="qty" subscriptSizing="dynamic">
+            <mat-label>الكمية</mat-label>
+            <input matInput type="number" min="0" step="0.5" formControlName="qty" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="unit" subscriptSizing="dynamic">
+            <mat-label>الوحدة</mat-label>
+            <input matInput formControlName="unit" [attr.list]="'units'" />
+          </mat-form-field>
+          <div class="row-actions">
+            <button matIconButton type="button" (click)="move(lines, i, -1)" [disabled]="i === 0" aria-label="لفوق">
+              <mat-icon>arrow_upward</mat-icon>
+            </button>
+            <button matIconButton type="button" (click)="move(lines, i, 1)" [disabled]="i === lines.length - 1" aria-label="لتحت">
+              <mat-icon>arrow_downward</mat-icon>
+            </button>
+            <button matIconButton type="button" (click)="remove(lines, i)" aria-label="مسح المكون">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        </div>
+      }
+      <datalist id="units">
+        @for (u of units; track u) {
+          <option [value]="u"></option>
+        }
+      </datalist>
+      <button matButton="outlined" type="button" (click)="addLine()"><mat-icon>add</mat-icon> مكون</button>
+    </section>
+
+    <!-- Steps -->
+    <section class="panel">
+      <h2 class="panel-title">خطوات الطبخ</h2>
+      @for (step of steps.controls; track step; let i = $index) {
+        <div class="step" [formGroup]="step">
+          <span class="step-num">{{ i + 1 }}</span>
+          <div class="step-body">
+            <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
+              <mat-label>الخطوة</mat-label>
+              <textarea matInput rows="2" formControlName="text" placeholder="حمّر البصل في الزيت لحد ما يدهب…"></textarea>
+            </mat-form-field>
+            <div class="step-meta">
+              <mat-form-field appearance="outline" class="timer" subscriptSizing="dynamic">
+                <mat-label>المؤقت (دقيقة)</mat-label>
+                <input matInput type="number" min="0" step="0.5" formControlName="minutes" />
+                <mat-hint>0 = من غير مؤقت</mat-hint>
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="uses" subscriptSizing="dynamic">
+                <mat-label>المكونات المستخدمة في الخطوة</mat-label>
+                <mat-select formControlName="uses" multiple>
+                  @for (ing of ingredients(); track ing.id) {
+                    <mat-option [value]="ing.name">{{ ing.emoji ?? '' }} {{ ing.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+          </div>
+          <div class="row-actions vertical">
+            <button matIconButton type="button" (click)="move(steps, i, -1)" [disabled]="i === 0" aria-label="لفوق">
+              <mat-icon>arrow_upward</mat-icon>
+            </button>
+            <button matIconButton type="button" (click)="move(steps, i, 1)" [disabled]="i === steps.length - 1" aria-label="لتحت">
+              <mat-icon>arrow_downward</mat-icon>
+            </button>
+            <button matIconButton type="button" (click)="remove(steps, i)" aria-label="مسح الخطوة">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        </div>
+      }
+      <button matButton="outlined" type="button" (click)="addStep()"><mat-icon>add</mat-icon> خطوة</button>
+    </section>
+  </div>
+
+  <!-- Side: look in the app -->
+  <aside class="side">
+    <section class="panel">
+      <h2 class="panel-title">شكلها في التطبيق</h2>
+      <div class="card" [style.background]="preview().cardColor">
+        <div class="badges">
+          <span class="glass">تطابق ١٠٠٪</span>
+          <span class="glass">{{ preview().minutes }} دقيقة</span>
+        </div>
+        <div class="plate">
+          <div class="plate-rim">
+            <div class="plate-food" [style.background]="preview().baseColor">
+              <span class="topping t1" [style.background]="preview().toppingColor"></span>
+              <span class="topping t2" [style.background]="preview().toppingColor"></span>
+            </div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="info-name">{{ preview().name }}</div>
+          <div class="info-meta">{{ preview().servings }} أفراد · {{ preview().level }} · {{ preview().lineCount }} مكون</div>
+        </div>
+      </div>
+
+      <div class="colors">
+        <label class="color">
+          <input type="color" formControlName="cardColor" />
+          <span>لون الكارت</span>
+        </label>
+        <label class="color">
+          <input type="color" formControlName="baseColor" />
+          <span>لون الطبق</span>
+        </label>
+        <label class="color">
+          <input type="color" formControlName="toppingColor" />
+          <span>لون الوش</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">الصور</h2>
+      <mat-form-field appearance="outline" class="full">
+        <mat-label>صورة الكارت (من فوق، خلفية شفافة)</mat-label>
+        <input matInput formControlName="cardImage" dir="ltr" placeholder="assets/images/kabsa_bowl.png" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="full">
+        <mat-label>صورة الوصفة (عريضة)</mat-label>
+        <input matInput formControlName="heroImage" dir="ltr" placeholder="assets/images/kabsa_hero.jpg" />
+      </mat-form-field>
+      <p class="muted small">
+        لو فاضية، التطبيق بيرسم طبق بالألوان اللي فوق. الصور حاليًا ملفات جوه التطبيق؛ رفع الصور من هنا خطوة جاية.
+      </p>
+    </section>
+  </aside>
+</form>

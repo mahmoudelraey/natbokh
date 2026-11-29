@@ -1,0 +1,53 @@
+package sa.natbokh.api.service;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import sa.natbokh.api.web.dto.Dtos.DishDto;
+import sa.natbokh.api.web.dto.Dtos.DishIngredientDto;
+import sa.natbokh.api.web.dto.Dtos.SuggestionDto;
+import sa.natbokh.api.web.dto.Dtos.SuggestionRequest;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional(readOnly = true)
+public class SuggestionService {
+
+    static final int MAX_MISSING = 2;
+
+    private final CatalogService catalog;
+
+    public SuggestionService(CatalogService catalog) {
+        this.catalog = catalog;
+    }
+
+    public List<SuggestionDto> suggest(SuggestionRequest request) {
+        List<DishDto> dishes = catalog.listDishes();
+        Map<String, DishDto> byId = dishes.stream()
+                .collect(Collectors.toMap(DishDto::id, Function.identity()));
+
+        List<SuggestionRanker.Candidate> candidates = dishes.stream()
+                .map(d -> new SuggestionRanker.Candidate(
+                        d.id(),
+                        d.ingredients().stream().map(DishIngredientDto::name).toList(),
+                        d.moods(),
+                        d.meals(),
+                        d.minutes()))
+                .toList();
+
+        return SuggestionRanker.rank(
+                        candidates,
+                        new HashSet<>(request.ingredients()),
+                        catalog.stapleNames(),
+                        request.mood(),
+                        request.meal(),
+                        MAX_MISSING)
+                .stream()
+                .map(r -> new SuggestionDto(byId.get(r.id()), r.missing(), r.percent()))
+                .toList();
+    }
+}

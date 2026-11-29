@@ -1,0 +1,80 @@
+package sa.natbokh.api.web;
+
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import sa.natbokh.api.ai.AiDishService;
+import sa.natbokh.api.ai.AiSuggestionService;
+import sa.natbokh.api.web.dto.AiDtos.FeedbackRequest;
+import sa.natbokh.api.web.dto.AiDtos.FeedbackResult;
+import sa.natbokh.api.web.dto.Dtos.SuggestionDto;
+import sa.natbokh.api.web.dto.Dtos.SuggestionRequest;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * "اقتراحات ذكية". Public, like the other app endpoints.
+ *
+ * Flow used by the app:
+ *   POST /api/v1/ai/jobs            → {id, done:false, pending:2, results:[]}
+ *   GET  /api/v1/ai/jobs/{id}       → poll every ~1 s; results grow as each provider answers
+ */
+@RestController
+@RequestMapping("/api/v1/ai")
+public class AiController {
+
+    private final AiSuggestionService ai;
+    private final AiDishService dishes;
+
+    public AiController(AiSuggestionService ai, AiDishService dishes) {
+        this.ai = ai;
+        this.dishes = dishes;
+    }
+
+    /** {"available": true} — which services/models we use stays private (see /api/v1/admin/ai/status). */
+    @GetMapping("/status")
+    public Map<String, Object> status() {
+        return ai.publicStatus();
+    }
+
+    /**
+     * Sends the request to every provider that still has free quota, in parallel.
+     * Body: {"ingredients": ["فراخ","رز","طماطم"], "mood": "FAMILY", "meal": "LUNCH"}
+     */
+    @PostMapping("/jobs")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public AiSuggestionService.PublicJob start(@Valid @RequestBody SuggestionRequest request,
+                                               @RequestParam(defaultValue = "false") boolean fresh) {
+        return AiSuggestionService.toPublic(ai.start(request, fresh).snapshot());
+    }
+
+    /** {id, done, pending: 1, results: [{source: "ai"|"saved"|"trusted", suggestion}], error} */
+    @GetMapping("/jobs/{id}")
+    public AiSuggestionService.PublicJob job(@PathVariable String id) {
+        return AiSuggestionService.toPublic(ai.job(id));
+    }
+
+    /** One-shot version: waits for every provider, then returns all dishes. */
+    @PostMapping("/suggestions")
+    public List<SuggestionDto> suggest(@Valid @RequestBody SuggestionRequest request) {
+        return ai.suggest(request);
+    }
+
+    /**
+     * Sent when the user leaves the cook screen of an AI dish.
+     * Body: {"deviceId": "…", "completed": true, "seconds": 1260, "liked": true}
+     * Enough real completions with 👍 make the dish TRUSTED (it joins the catalog).
+     */
+    @PostMapping("/dishes/{id}/feedback")
+    public FeedbackResult feedback(@PathVariable String id, @Valid @RequestBody FeedbackRequest request) {
+        return dishes.feedback(id, request);
+    }
+}

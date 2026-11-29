@@ -1,0 +1,28 @@
+# One address for everything:
+#   /api/*  -> Spring Boot backend (the phone apps and the admin call this)
+#   /*      -> Angular admin app
+#
+# SITE_ADDRESS (deploy/.env):
+#   ":80"          -> plain http://<server-ip>  (no domain yet)
+#   "natbokh.com"  -> automatic HTTPS from Let's Encrypt (point the domain's A record here first)
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+		# Angular routes (/dishes, /ai-dishes…) all load index.html.
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+}

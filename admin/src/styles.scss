@@ -1,0 +1,119 @@
+@use '@angular/material' as mat;
+
+// Material 3 theme in the app's colors: lime primary, orange accents.
+// Light and dark come from `color-scheme`, switched by ThemeService.
+html {
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$chartreuse-palette,
+        tertiary: mat.$orange-palette,
+      ),
+      typography: (
+        plain-family: 'Readex Pro',
+        brand-family: 'Readex Pro',
+      ),
+      density: 0,
+    )
+  );
+
+  --brand-lime: #c8ff4d;
+  --brand-coral: #ff7a59;
+  --brand-ink: #0c0c0e;
+}
+
+html.dark-theme { color-scheme: dark; }
+html.light-theme { color-scheme: light; }
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: 'Readex Pro', system-ui, sans-serif;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+}
+
+// ---- Shared page building blocks ----
+
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+  }
+
+  .sub {
+    color: var(--mat-sys-on-surface-variant);
+    font-size: 14px;
+    margin-top: 2px;
+  }
+
+  .grow {
+    flex: 1;
+  }
+}
+
+.panel {
+  background: var(--mat-sys-surface-container-low);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 20px;
+  padding: 20px;
+}
+
+.panel-title {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0 0 14px;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border-radius: 20px;
+  border: 1px solid var(--mat-sys-outline-variant);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--mat-sys-surface-container-highest);
+  color: var(--mat-sys-on-surface);
+  margin-inline-end: 4px;
+  white-space: nowrap;
+}
+
+.tag.lime {
+  background: var(--brand-lime);
+  color: var(--brand-ink);
+}
+
+.tag.coral {
+  background: color-mix(in srgb, var(--brand-coral) 22%, transparent);
+  color: var(--mat-sys-on-surface);
+}
+
+button.danger {
+  --mat-button-filled-container-color: var(--mat-sys-error);
+  --mat-button-filled-label-text-color: var(--mat-sys-on-error);
+}
+
+.full {
+  width: 100%;
+}

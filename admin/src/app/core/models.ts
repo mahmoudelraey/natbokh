@@ -1,0 +1,134 @@
+/** Shapes returned by natbokh backend (/api/v1/...). */
+
+export type Meal = 'BREAKFAST' | 'LUNCH' | 'DINNER';
+export type Mood = 'FAST' | 'LIGHT' | 'FAMILY' | 'HEALTHY';
+
+export const MEALS: { value: Meal; label: string; icon: string }[] = [
+  { value: 'BREAKFAST', label: 'فطار', icon: 'wb_twilight' },
+  { value: 'LUNCH', label: 'غدا', icon: 'wb_sunny' },
+  { value: 'DINNER', label: 'عشا', icon: 'nightlight' },
+];
+
+export const MOODS: { value: Mood; label: string; icon: string }[] = [
+  { value: 'FAST', label: 'سريع', icon: 'schedule' },
+  { value: 'LIGHT', label: 'خفيف', icon: 'eco' },
+  { value: 'FAMILY', label: 'للعيلة', icon: 'groups' },
+  { value: 'HEALTHY', label: 'صحي', icon: 'monitor_heart' },
+];
+
+export const MEAL_LABEL: Record<Meal, string> = { BREAKFAST: 'فطار', LUNCH: 'غدا', DINNER: 'عشا' };
+export const MOOD_LABEL: Record<Mood, string> = {
+  FAST: 'سريع',
+  LIGHT: 'خفيف',
+  FAMILY: 'للعيلة',
+  HEALTHY: 'صحي',
+};
+
+export const LEVELS = ['سهلة جدًا', 'سهلة', 'متوسطة', 'صعبة'];
+export const UNITS = ['حبة', 'كيلو', 'جرام', 'كوب', 'ملعقة', 'معلقة صغيرة', 'علبة', 'رشة', 'فص', 'لتر'];
+
+export interface DishIngredient {
+  name: string;
+  qty: number;
+  unit: string;
+}
+
+export interface CookStep {
+  text: string;
+  seconds: number;
+  uses: string[];
+}
+
+export interface Dish {
+  id: string;
+  name: string;
+  subtitle: string | null;
+  minutes: number;
+  level: string;
+  baseServings: number;
+  moods: Mood[];
+  meals: Meal[];
+  cardColor: string;
+  baseColor: string;
+  toppingColor: string;
+  cardImage: string | null;
+  heroImage: string | null;
+  ingredients: DishIngredient[];
+  steps: CookStep[];
+  active: boolean;
+}
+
+/** Body of POST/PUT /api/v1/admin/dishes */
+export type DishRequest = Omit<Dish, 'subtitle' | 'cardImage' | 'heroImage'> & {
+  subtitle: string;
+  cardImage: string;
+  heroImage: string;
+};
+
+/** Ingredient group on the app's Home screen ("أقسام المكونات"). */
+export type IngredientCategory = 'VEGETABLES' | 'PROTEIN' | 'DAIRY' | 'STARCHES' | 'LEGUMES' | 'SPICES';
+
+export const CATEGORY_LABEL: Record<IngredientCategory, string> = {
+  VEGETABLES: 'خضروات وفواكه',
+  PROTEIN: 'بروتينات',
+  DAIRY: 'ألبان وأجبان',
+  STARCHES: 'نشويات ومخبوزات',
+  LEGUMES: 'بقوليات',
+  SPICES: 'توابل وصلصات',
+};
+
+export interface AdminIngredient {
+  id: number;
+  name: string;
+  emoji: string | null;
+  staple: boolean;
+  selectable: boolean;
+  sortOrder: number;
+  aliases: string[];
+  usedInDishes: number;
+  category: IngredientCategory | null;
+}
+
+export interface IngredientRequest {
+  name: string;
+  emoji: string;
+  staple: boolean;
+  selectable: boolean;
+  sortOrder: number;
+  aliases: string[];
+  /** '' = no group (staples). */
+  category: IngredientCategory | '';
+}
+
+export interface Stats {
+  dishes: number;
+  activeDishes: number;
+  ingredients: number;
+  activeDishesPerMeal: Record<Meal, number>;
+}
+
+/** Saved AI dish lifecycle (see backend V3__ai_dishes.sql). */
+export type AiDishStatus = 'PENDING' | 'TRUSTED' | 'REJECTED' | 'HIDDEN';
+
+export const AI_STATUS_LABEL: Record<AiDishStatus, string> = {
+  PENDING: 'مستنية',
+  TRUSTED: 'موثوقة',
+  REJECTED: 'مرفوضة',
+  HIDDEN: 'مخفية',
+};
+
+/** GET /api/v1/admin/ai-dishes */
+export interface AdminAiDish {
+  id: string;
+  provider: string;
+  status: AiDishStatus;
+  /** The admin chose the status: automatic rules won't change it. */
+  adminLocked: boolean;
+  timesSuggested: number;
+  /** Devices that really cooked it to the end. */
+  completions: number;
+  likes: number;
+  dislikes: number;
+  createdAt: string;
+  dish: Dish;
+}
