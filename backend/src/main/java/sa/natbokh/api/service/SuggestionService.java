@@ -4,12 +4,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 import sa.natbokh.api.web.dto.Dtos.DishIngredientDto;
+import sa.natbokh.api.web.dto.Dtos.IngredientDto;
 import sa.natbokh.api.web.dto.Dtos.SuggestionDto;
 import sa.natbokh.api.web.dto.Dtos.SuggestionRequest;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,13 +41,20 @@ public class SuggestionService {
                         d.minutes()))
                 .toList();
 
+        Set<String> spices = catalog.listIngredients().stream()
+                .filter(i -> "SPICES".equals(i.category()))
+                .map(IngredientDto::name)
+                .collect(Collectors.toSet());
+
         return SuggestionRanker.rank(
                         candidates,
                         new HashSet<>(request.ingredients()),
                         catalog.stapleNames(),
+                        spices,
                         request.mood(),
                         request.meal(),
-                        MAX_MISSING)
+                        MAX_MISSING,
+                        1)
                 .stream()
                 .map(r -> new SuggestionDto(byId.get(r.id()), r.missing(), r.percent()))
                 .toList();

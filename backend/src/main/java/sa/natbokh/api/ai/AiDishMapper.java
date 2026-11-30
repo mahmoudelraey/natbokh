@@ -41,6 +41,7 @@ public final class AiDishMapper {
 
     private final Map<String, String> canonicalByWord = new HashMap<>();
     private final Set<String> staples = new LinkedHashSet<>();
+    private final Set<String> spices = new LinkedHashSet<>();
 
     public AiDishMapper(List<IngredientDto> catalogIngredients) {
         for (IngredientDto i : catalogIngredients) {
@@ -51,7 +52,15 @@ public final class AiDishMapper {
             if (i.staple()) {
                 staples.add(i.name());
             }
+            if ("SPICES".equals(i.category())) {
+                spices.add(i.name());
+            }
         }
+    }
+
+    /** Spices: using them counts less when ranking dishes. */
+    public Set<String> spices() {
+        return spices;
     }
 
     public Set<String> staples() {

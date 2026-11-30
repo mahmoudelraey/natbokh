@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/catalog.dart';
+import '../data/categories.dart';
 import '../models/dish.dart';
 import '../services/api_client.dart';
 import 'kitchen_state.dart';
@@ -100,10 +101,21 @@ class AiNotifier extends Notifier<AiState> {
   }
 
   void _apply(AiJobSnapshot snap, String key) {
-    final results = [
+    final kitchen = ref.read(kitchenProvider);
+    final catalog = ref.read(catalogProvider);
+    bool isSpice(String name) => catalog.groupOf(name) == IngredientCategory.spices;
+    int score(AiResult r) =>
+        coverageOf(r.match.dish, kitchen.selected, catalog.staples, isSpice).score;
+
+    // Services answer at different times; keep the dish that uses most of what
+    // the user picked on top (stable: ties keep the order they arrived in).
+    final arrived = [
       for (final item in snap.results)
         AiResult(DishMatch(item.suggestion.dish, item.suggestion.missing), item.tag),
     ];
+    final indexed = [for (var i = 0; i < arrived.length; i++) (i: i, r: arrived[i], s: score(arrived[i]))]
+      ..sort((a, b) => b.s != a.s ? b.s.compareTo(a.s) : a.i.compareTo(b.i));
+    final results = [for (final e in indexed) e.r];
     if (snap.done && results.isEmpty) {
       state = AiState(
         status: AiStatus.error,

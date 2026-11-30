@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,6 +69,10 @@ public class AiSuggestionService {
     static final String BUSY_MESSAGE = "المساعد الذكي مشغول دلوقتي، جرّب كمان شوية";
     static final String NOTHING_FOUND = "المساعد مالقاش اقتراحات مناسبة، جرّب تزوّد مكونات";
     static final int MAX_MISSING_SAVED = 2;
+    /** Saved dishes must use at least this many of the user's main ingredients to be reused. */
+    static final int MIN_MAIN_SAVED = 2;
+    /** New AI dishes must use at least this many (the model sometimes ignores the list). */
+    static final int MIN_MAIN_AI = 1;
 
     private final List<ProviderSlot> slots;
     private final CatalogService catalog;
@@ -177,7 +182,7 @@ public class AiSuggestionService {
 
         // 1) Dishes saved from earlier AI answers that fit (skipped for "اقتراحات تانية").
         List<AiJob.Item> saved = fresh ? List.of()
-                : savedMatches(have, ctx.mapper().staples(), request.meal(), request.mood());
+                : savedMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood());
         if (saved.size() >= count) {
             AiJob job = new AiJob(UUID.randomUUID().toString(), List.of());
             job.addSaved(saved);
@@ -200,7 +205,8 @@ public class AiSuggestionService {
         // Ask for dishes we don't already show: catalog + the saved ones above.
         List<String> avoid = new ArrayList<>(ctx.existing());
         saved.forEach(i -> avoid.add(i.suggestion().dish().name()));
-        String prompt = userPrompt(have, ctx.mapper().staples(), request.meal(), request.mood(), avoid);
+        String prompt = userPrompt(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(),
+                request.mood(), avoid);
         // Different seed per request so "fresh" results never reuse old dish ids.
         String seed = Long.toString(Math.abs((key + System.nanoTime()).hashCode()), 36);
 
@@ -233,8 +239,17 @@ public class AiSuggestionService {
                     // Ids must not reveal the provider: use its position, not its name.
                     parse(p, answer), new HashSet<>(have), request.mood(), request.meal(),
                     seed + "p" + slots.indexOf(slot));
-            List<SuggestionDto> list = persist(p, mapped, have, ctx.mapper().staples()).stream()
+            Set<String> staples = ctx.mapper().staples();
+            Set<String> spices = ctx.mapper().spices();
+            int required = SuggestionRanker.requiredMain(have, staples, spices, MIN_MAIN_AI);
+            List<SuggestionDto> list = persist(p, mapped, have, staples).stream()
                     .filter(s -> s.missing().size() <= 3)
+                    // The model sometimes suggests dishes that ignore what the user has.
+                    .filter(s -> SuggestionRanker.isRelevant(coverage(s, have, staples, spices), required))
+                    .sorted(Comparator
+                            .comparing((SuggestionDto s) -> coverage(s, have, staples, spices).score(),
+                                    Comparator.reverseOrder())
+                            .thenComparingInt(s -> s.missing().size()))
                     .limit(count)
                     .toList();
             log.info("AI {} answered in {} ms with {} dishes", p.id(), ms, list.size());
@@ -333,7 +348,8 @@ public class AiSuggestionService {
     }
 
     /** Saved dishes that fit what the user has (same rules as the normal suggestions). */
-    private List<AiJob.Item> savedMatches(Set<String> have, Set<String> staples, Meal meal, Mood mood) {
+    private List<AiJob.Item> savedMatches(Set<String> have, Set<String> staples, Set<String> spices,
+                                          Meal meal, Mood mood) {
         List<AiDishStore.StoredDish> stored;
         try {
             // Only dishes of the current cuisine are reused.
@@ -351,7 +367,9 @@ public class AiSuggestionService {
                         d.dish().meals() == null ? Set.of() : d.dish().meals(),
                         d.dish().minutes()))
                 .toList();
-        return SuggestionRanker.rank(candidates, have, staples, mood, meal, MAX_MISSING_SAVED).stream()
+        // Only dishes that really use what the user picked (e.g. not بطاطس محمرة for مكرونة + عدس).
+        return SuggestionRanker.rank(candidates, have, staples, spices, mood, meal, MAX_MISSING_SAVED,
+                        MIN_MAIN_SAVED).stream()
                 .limit(count)
                 .map(r -> {
                     AiDishStore.StoredDish d = byId.get(r.id());
@@ -359,6 +377,12 @@ public class AiSuggestionService {
                     return new AiJob.Item(SAVED_ID, label, new SuggestionDto(d.dish(), r.missing(), r.percent()));
                 })
                 .toList();
+    }
+
+    static SuggestionRanker.Coverage coverage(SuggestionDto s, Set<String> have, Set<String> staples,
+                                              Set<String> spices) {
+        return SuggestionRanker.coverage(
+                s.dish().ingredients().stream().map(DishIngredientDto::name).toList(), have, staples, spices);
     }
 
     static SuggestionDto rematch(DishDto dish, Set<String> have, Set<String> staples) {
@@ -376,7 +400,8 @@ public class AiSuggestionService {
         jobs.values().removeIf(j -> j.createdAt().isBefore(cutoff));
     }
 
-    private String userPrompt(Set<String> have, Set<String> staples, Meal meal, Mood mood, List<String> existing) {
+    String userPrompt(Set<String> have, Set<String> staples, Set<String> spices, Meal meal, Mood mood,
+                      List<String> existing) {
         StringBuilder p = new StringBuilder();
         p.append("المكونات اللي عندي: ").append(String.join("، ", have)).append(".\n");
         p.append("الأساسيات موجودة دايمًا: ").append(String.join("، ", staples)).append(".\n");
@@ -389,6 +414,15 @@ public class AiSuggestionService {
         p.append("اقترح ").append(count).append(" أكلات ").append(cuisine.adjective)
                 .append(" مختلفة عن بعض بالظبط.\n");
         p.append("كل أكلة لازم تعتمد أساسًا على المكونات اللي عندي، ومسموح بمكونين زيادة بالكتير.\n");
+        List<String> main = have.stream().filter(i -> !staples.contains(i) && !spices.contains(i)).toList();
+        if (main.size() >= 2) {
+            p.append("المكونات الأساسية: ").append(String.join("، ", main))
+                    .append(". كل أكلة لازم تستخدم على الأقل اتنين منهم، ")
+                    .append("ومتقترحش أكلة بتعتمد على مكون مش في القايمة.\n");
+        }
+        p.append("رتّب الأكلات من الأنسب للأقل: الأولى هي الأكلة ").append(cuisine.adjective)
+                .append(" المشهورة اللي بتستخدم أكبر عدد من المكونات دي ")
+                .append("(مثلًا: مكرونة + عدس + طماطم ← كشري، مكرونة + طماطم ← مكرونة بالصلصة).\n");
         if (!existing.isEmpty()) {
             p.append("متقترحش الأكلات دي لأنها موجودة عندنا بالفعل: ")
                     .append(String.join("، ", existing))

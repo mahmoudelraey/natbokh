@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/catalog.dart';
+import '../data/categories.dart';
 import '../models/dish.dart';
 
 class KitchenState {
@@ -97,32 +98,79 @@ DishMatch matchDish(Dish dish, Set<String> have, Set<String> staples) {
   );
 }
 
+/// How many of the user's picked ingredients a dish uses.
+/// Main ingredients count double, spices once (same as the backend).
+class Coverage {
+  const Coverage(this.main, this.minor);
+
+  final int main;
+  final int minor;
+
+  int get score => main * 2 + minor;
+}
+
+Coverage coverageOf(
+  Dish dish,
+  Set<String> have,
+  Set<String> staples,
+  bool Function(String name) isSpice,
+) {
+  var main = 0;
+  var minor = 0;
+  for (final name in {for (final i in dish.ingredients) i.name}) {
+    if (!have.contains(name) || staples.contains(name)) continue;
+    if (isSpice(name)) {
+      minor++;
+    } else {
+      main++;
+    }
+  }
+  return Coverage(main, minor);
+}
+
+/// Main ingredients a dish must use: [minMain], capped at how many the user picked.
+int requiredMain(
+  Set<String> have,
+  Set<String> staples,
+  bool Function(String name) isSpice,
+  int minMain,
+) {
+  final picked = have.where((i) => !staples.contains(i) && !isSpice(i)).length;
+  return picked < minMain ? picked : minMain;
+}
+
+bool isRelevant(Coverage c, int required) => c.score > 0 && c.main >= required;
+
 /// Same rules as the backend's SuggestionRanker:
-/// dishes for the chosen meal, missing at most 2 ingredients,
-/// the chosen mood first, then fewest missing, then fastest.
+/// dishes for the chosen meal that use what the user picked, missing at most
+/// 2 ingredients; the chosen mood first, then the dish using most of the picked
+/// ingredients (مكرونة + عدس + طماطم → كشري first), then fewest missing, then fastest.
 final suggestionsProvider = Provider<List<DishMatch>>((ref) {
   final kitchen = ref.watch(kitchenProvider);
   final catalog = ref.watch(catalogProvider);
+  bool isSpice(String name) => catalog.groupOf(name) == IngredientCategory.spices;
+  final required = requiredMain(kitchen.selected, catalog.staples, isSpice, 1);
 
-  final matches = catalog.dishes
-      .where((d) => d.meals.contains(kitchen.meal))
-      .map((d) => matchDish(d, kitchen.selected, catalog.staples))
-      .where((m) => m.missing.length <= 2)
-      .toList();
+  final scored = <({DishMatch match, Coverage cov})>[
+    for (final d in catalog.dishes)
+      if (d.meals.contains(kitchen.meal))
+        (
+          match: matchDish(d, kitchen.selected, catalog.staples),
+          cov: coverageOf(d, kitchen.selected, catalog.staples, isSpice),
+        ),
+  ].where((s) => s.match.missing.length <= 2 && isRelevant(s.cov, required)).toList();
 
-  int compare(DishMatch a, DishMatch b) {
-    final byMissing = a.missing.length.compareTo(b.missing.length);
-    return byMissing != 0 ? byMissing : a.dish.minutes.compareTo(b.dish.minutes);
+  int compare(({DishMatch match, Coverage cov}) a, ({DishMatch match, Coverage cov}) b) {
+    final aMood = a.match.dish.moods.contains(kitchen.mood);
+    final bMood = b.match.dish.moods.contains(kitchen.mood);
+    if (aMood != bMood) return aMood ? -1 : 1;
+    final byCoverage = b.cov.score.compareTo(a.cov.score);
+    if (byCoverage != 0) return byCoverage;
+    final byMissing = a.match.missing.length.compareTo(b.match.missing.length);
+    if (byMissing != 0) return byMissing;
+    return a.match.dish.minutes.compareTo(b.match.dish.minutes);
   }
 
-  final preferred = matches
-      .where((m) => m.dish.moods.contains(kitchen.mood))
-      .toList()
-    ..sort(compare);
-  final rest = matches
-      .where((m) => !m.dish.moods.contains(kitchen.mood))
-      .toList()
-    ..sort(compare);
-
-  return [...preferred, ...rest];
+  scored.sort(compare);
+  return [for (final s in scored) s.match];
 });

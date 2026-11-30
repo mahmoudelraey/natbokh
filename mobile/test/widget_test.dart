@@ -177,4 +177,41 @@ void main() {
     expect(parseIngredients('عندي جبنه ومكرونه', {'جبنة': 'جبنة', 'مكرونة': 'مكرونة'}),
         {'جبنة', 'مكرونة'});
   });
+
+  test('Dish using most of the picked ingredients comes first', () {
+    Dish dish(String id, List<String> ingredients) => Dish.fromJson({
+          'id': id,
+          'name': id,
+          'subtitle': '',
+          'minutes': 30,
+          'level': 'سهلة',
+          'moods': ['FAMILY'],
+          'meals': ['LUNCH'],
+          'cardColor': '#FFC46B',
+          'baseColor': '#8B5A2B',
+          'toppingColor': '#E8C07A',
+          'ingredients': [
+            for (final i in ingredients) {'name': i, 'qty': 1.0, 'unit': 'كوباية'},
+          ],
+          'steps': const [],
+        });
+
+    final have = {'مكرونة', 'عدس', 'فلفل اسود', 'طماطم'};
+    const staples = {'زيت', 'ملح', 'مية'};
+    bool isSpice(String n) => n == 'فلفل اسود';
+
+    final koshari = coverageOf(
+        dish('koshari', ['مكرونة', 'عدس', 'رز', 'طماطم', 'بصل', 'زيت']), have, staples, isSpice);
+    final pasta = coverageOf(
+        dish('pasta', ['مكرونة', 'طماطم', 'ثوم', 'زيت', 'فلفل اسود']), have, staples, isSpice);
+    final fries = coverageOf(dish('fries', ['بطاطس', 'زيت', 'ملح']), have, staples, isSpice);
+    final mashed = coverageOf(
+        dish('mashed', ['بطاطس', 'بصل', 'زيت', 'فلفل اسود']), have, staples, isSpice);
+
+    final required = requiredMain(have, staples, isSpice, 1);
+    expect(koshari.score, greaterThan(pasta.score));
+    expect(isRelevant(fries, required), isFalse);
+    expect(isRelevant(mashed, required), isFalse); // only shares a spice
+    expect(isRelevant(koshari, required), isTrue);
+  });
 }
