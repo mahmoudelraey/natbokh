@@ -18,6 +18,7 @@ dependencies:
   http: any
   shared_preferences: any
   speech_to_text: any
+  flutter_tts: any
 
 dev_dependencies:
   flutter_test:

@@ -1,9 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -14,6 +17,7 @@ import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
 import { AI_STATUS_LABEL, AdminAiDish, AiDishStatus } from '../../core/models';
 import { ConfirmData, ConfirmDialog } from '../../shared/confirm-dialog';
+import { matchesQuery } from '../../shared/search';
 import { AiDishDialog } from './ai-dish-dialog';
 
 type Filter = AiDishStatus | 'ALL';
@@ -26,6 +30,9 @@ type Filter = AiDishStatus | 'ALL';
   selector: 'app-ai-dish-list',
   imports: [
     DatePipe,
+    FormsModule,
+    MatFormFieldModule,
+    MatInputModule,
     MatTableModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -43,6 +50,16 @@ type Filter = AiDishStatus | 'ALL';
         </div>
       </div>
       <span class="grow"></span>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+        <mat-icon matPrefix>search</mat-icon>
+        <input
+          matInput
+          placeholder="دوّر بالاسم أو مكون"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+          aria-label="دوّر في أكلات الذكاء الاصطناعي"
+        />
+      </mat-form-field>
       <mat-button-toggle-group
         [value]="filter()"
         (change)="setFilter($event.value)"
@@ -145,13 +162,20 @@ type Filter = AiDishStatus | 'ALL';
         <tr mat-row *matRowDef="let row; columns: columns"></tr>
         <tr class="mat-row" *matNoDataRow>
           <td class="mat-cell empty" [attr.colspan]="columns.length">
-            {{ loading() ? 'بنحمّل…' : 'مفيش أكلات هنا لسه. هتظهر أول ما حد يستخدم ✨ في التطبيق.' }}
+            @if (loading()) {
+              بنحمّل…
+            } @else if (query().trim()) {
+              مفيش أكلات بالاسم ده
+            } @else {
+              مفيش أكلات هنا لسه. هتظهر أول ما حد يستخدم ✨ في التطبيق.
+            }
           </td>
         </tr>
       </table>
     </div>
   `,
   styles: `
+    .search { width: 240px; }
     .count {
       margin-inline-start: 6px; font-size: 12px; padding: 0 7px; border-radius: 10px;
       background: var(--mat-sys-surface-container-highest);
@@ -193,13 +217,22 @@ export class AiDishListPage {
   protected readonly rows = signal<AdminAiDish[]>([]);
   protected readonly loading = signal(true);
   protected readonly filter = signal<Filter>('PENDING');
+  protected readonly query = signal('');
+  /** Rows matching the search box (name, description or any ingredient). */
+  private readonly searched = computed(() => {
+    const q = this.query();
+    return this.rows().filter((r) =>
+      matchesQuery(q, r.dish.name, r.dish.subtitle, ...r.dish.ingredients.map((i) => i.name)),
+    );
+  });
   protected readonly filtered = computed(() => {
     const f = this.filter();
-    return f === 'ALL' ? this.rows() : this.rows().filter((r) => r.status === f);
+    return f === 'ALL' ? this.searched() : this.searched().filter((r) => r.status === f);
   });
+  /** Counts follow the search, so the tabs show where the matches are. */
   protected readonly counts = computed(() => {
-    const c: Record<string, number> = { ALL: this.rows().length };
-    for (const r of this.rows()) c[r.status] = (c[r.status] ?? 0) + 1;
+    const c: Record<string, number> = { ALL: this.searched().length };
+    for (const r of this.searched()) c[r.status] = (c[r.status] ?? 0) + 1;
     return c;
   });
 
@@ -243,7 +276,7 @@ export class AiDishListPage {
           ),
         );
         const msg: Record<AiDishStatus, string> = {
-          TRUSTED: `"${row.dish.name}" بقت موثوقة وهتظهر للكل في التطبيق`,
+          TRUSTED: `"${row.dish.name}" بقت موثوقة وهتظهر للكل في التطبيق وفي صفحة الأكلات`,
           REJECTED: `"${row.dish.name}" اترفضت ومش هتتقترح تاني`,
           HIDDEN: `"${row.dish.name}" اتخفت`,
           PENDING: `"${row.dish.name}" رجعت للقواعد التلقائية`,

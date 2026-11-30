@@ -14,8 +14,23 @@ import { RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
-import { Dish, MEAL_LABEL, MOOD_LABEL } from '../../core/models';
+import { forkJoin } from 'rxjs';
+
+import { AdminAiDish, AiDishStatus, Dish, MEAL_LABEL, MOOD_LABEL } from '../../core/models';
+import { AiDishDialog } from '../ai-dishes/ai-dish-dialog';
 import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
+import { matchesQuery } from '../../shared/search';
+
+/**
+ * A row of the table: one of our own dishes, or an AI dish that was approved
+ * (TRUSTED). Both are shown in the app, so both are listed here.
+ */
+interface Row {
+  dish: Dish;
+  /** Set for AI dishes; they are edited from the AI page. */
+  ai?: AdminAiDish;
+  active: boolean;
+}
 
 @Component({
   selector: 'app-dish-list',
@@ -35,12 +50,23 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
     <div class="page-header">
       <div>
         <h1>الأكلات</h1>
-        <div class="sub">{{ dishes().length }} أكلة · {{ activeCount() }} ظاهرة في التطبيق</div>
+        <div class="sub">
+          {{ rows().length }} أكلة · {{ activeCount() }} ظاهرة في التطبيق
+          @if (aiCount()) {
+            · منهم {{ aiCount() }} من الذكاء الاصطناعي
+          }
+        </div>
       </div>
       <span class="grow"></span>
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
         <mat-icon matPrefix>search</mat-icon>
-        <input matInput placeholder="دوّر بالاسم" [ngModel]="query()" (ngModelChange)="query.set($event)" />
+        <input
+          matInput
+          placeholder="دوّر بالاسم أو مكون"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+          aria-label="دوّر في الأكلات"
+        />
       </mat-form-field>
       <a matButton="filled" routerLink="/dishes/new"><mat-icon>add</mat-icon> أكلة جديدة</a>
     </div>
@@ -53,21 +79,31 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
       <table mat-table [dataSource]="filtered()">
         <ng-container matColumnDef="name">
           <th mat-header-cell *matHeaderCellDef>الأكلة</th>
-          <td mat-cell *matCellDef="let d">
-            <a class="name" [routerLink]="['/dishes', d.id]">
-              <span class="swatch" [style.background]="d.cardColor"></span>
-              <span>
-                <strong>{{ d.name }}</strong>
-                <span class="muted small">{{ d.subtitle }} · {{ d.id }}</span>
-              </span>
-            </a>
+          <td mat-cell *matCellDef="let r">
+            @if (r.ai) {
+              <button class="name" (click)="openAi(r)" [attr.aria-label]="'عرض ' + r.dish.name">
+                <span class="swatch" [style.background]="r.dish.cardColor"></span>
+                <span>
+                  <strong>{{ r.dish.name }} <span class="tag ai">ذكاء اصطناعي</span></strong>
+                  <span class="muted small">{{ r.dish.subtitle }}</span>
+                </span>
+              </button>
+            } @else {
+              <a class="name" [routerLink]="['/dishes', r.dish.id]">
+                <span class="swatch" [style.background]="r.dish.cardColor"></span>
+                <span>
+                  <strong>{{ r.dish.name }}</strong>
+                  <span class="muted small">{{ r.dish.subtitle }} · {{ r.dish.id }}</span>
+                </span>
+              </a>
+            }
           </td>
         </ng-container>
 
         <ng-container matColumnDef="meals">
           <th mat-header-cell *matHeaderCellDef>الوجبات</th>
-          <td mat-cell *matCellDef="let d">
-            @for (m of d.meals; track m) {
+          <td mat-cell *matCellDef="let r">
+            @for (m of r.dish.meals; track m) {
               <span class="tag lime">{{ mealLabel[m] }}</span>
             }
           </td>
@@ -75,8 +111,8 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
 
         <ng-container matColumnDef="moods">
           <th mat-header-cell *matHeaderCellDef>المود</th>
-          <td mat-cell *matCellDef="let d">
-            @for (m of d.moods; track m) {
+          <td mat-cell *matCellDef="let r">
+            @for (m of r.dish.moods; track m) {
               <span class="tag">{{ moodLabel[m] }}</span>
             }
           </td>
@@ -84,30 +120,36 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
 
         <ng-container matColumnDef="info">
           <th mat-header-cell *matHeaderCellDef>التفاصيل</th>
-          <td mat-cell *matCellDef="let d" class="muted">
-            {{ d.minutes }} د · {{ d.ingredients.length }} مكون · {{ d.steps.length }} خطوة
+          <td mat-cell *matCellDef="let r" class="muted">
+            {{ r.dish.minutes }} د · {{ r.dish.ingredients.length }} مكون · {{ r.dish.steps.length }} خطوة
           </td>
         </ng-container>
 
         <ng-container matColumnDef="active">
           <th mat-header-cell *matHeaderCellDef>ظاهرة</th>
-          <td mat-cell *matCellDef="let d">
+          <td mat-cell *matCellDef="let r">
             <mat-slide-toggle
-              [checked]="d.active"
-              (change)="toggleActive(d, $event)"
-              [matTooltip]="d.active ? 'ظاهرة في التطبيق' : 'مخفية من التطبيق'"
-              [attr.aria-label]="'إظهار ' + d.name"
+              [checked]="r.active"
+              (change)="toggleActive(r, $event)"
+              [matTooltip]="r.active ? 'ظاهرة في التطبيق' : 'مخفية من التطبيق'"
+              [attr.aria-label]="'إظهار ' + r.dish.name"
             />
           </td>
         </ng-container>
 
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef></th>
-          <td mat-cell *matCellDef="let d" class="actions">
-            <a matIconButton [routerLink]="['/dishes', d.id]" matTooltip="تعديل" aria-label="تعديل">
-              <mat-icon>edit</mat-icon>
-            </a>
-            <button matIconButton (click)="remove(d)" matTooltip="مسح" aria-label="مسح">
+          <td mat-cell *matCellDef="let r" class="actions">
+            @if (r.ai) {
+              <button matIconButton (click)="openAi(r)" matTooltip="عرض الوصفة" aria-label="عرض الوصفة">
+                <mat-icon>visibility</mat-icon>
+              </button>
+            } @else {
+              <a matIconButton [routerLink]="['/dishes', r.dish.id]" matTooltip="تعديل" aria-label="تعديل">
+                <mat-icon>edit</mat-icon>
+              </a>
+            }
+            <button matIconButton (click)="remove(r)" matTooltip="مسح" aria-label="مسح">
               <mat-icon>delete_outline</mat-icon>
             </button>
           </td>
@@ -117,7 +159,7 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
         <tr mat-row *matRowDef="let row; columns: columns" [class.hidden-row]="!row.active"></tr>
         <tr class="mat-row" *matNoDataRow>
           <td class="mat-cell empty" [attr.colspan]="columns.length">
-            {{ loading() ? 'بنحمّل…' : 'مفيش أكلات بالاسم ده' }}
+            {{ loading() ? 'بنحمّل…' : query().trim() ? 'مفيش أكلات بالاسم ده' : 'مفيش أكلات لسه' }}
           </td>
         </tr>
       </table>
@@ -125,7 +167,11 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
   `,
   styles: `
     .search { width: 240px; }
-    .name { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+    .name {
+      display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none;
+      background: none; border: 0; padding: 0; font: inherit; text-align: start; cursor: pointer;
+    }
+    .tag.ai { font-size: 11px; font-weight: 500; margin-inline-start: 6px; vertical-align: middle; }
     .name strong { display: block; }
     .small { font-size: 12px; }
     .swatch { width: 36px; height: 36px; border-radius: 12px; flex-shrink: 0; }
@@ -144,15 +190,16 @@ export class DishListPage {
   protected readonly mealLabel: Record<string, string> = MEAL_LABEL;
   protected readonly moodLabel: Record<string, string> = MOOD_LABEL;
 
-  protected readonly dishes = signal<Dish[]>([]);
+  protected readonly rows = signal<Row[]>([]);
   protected readonly loading = signal(true);
   protected readonly query = signal('');
-  protected readonly activeCount = computed(() => this.dishes().filter((d) => d.active).length);
+  protected readonly activeCount = computed(() => this.rows().filter((r) => r.active).length);
+  protected readonly aiCount = computed(() => this.rows().filter((r) => r.ai).length);
   protected readonly filtered = computed(() => {
-    const q = this.query().trim();
-    return q
-      ? this.dishes().filter((d) => d.name.includes(q) || d.id.includes(q.toLowerCase()))
-      : this.dishes();
+    const q = this.query();
+    return this.rows().filter((r) =>
+      matchesQuery(q, r.dish.name, r.dish.subtitle, r.dish.id, ...r.dish.ingredients.map((i) => i.name)),
+    );
   });
 
   constructor() {
@@ -161,9 +208,12 @@ export class DishListPage {
 
   private load(): void {
     this.loading.set(true);
-    this.api.dishes().subscribe({
-      next: (list) => {
-        this.dishes.set(list);
+    forkJoin({ dishes: this.api.dishes(), ai: this.api.aiDishes('TRUSTED') }).subscribe({
+      next: ({ dishes, ai }) => {
+        this.rows.set([
+          ...dishes.map((dish) => ({ dish, active: dish.active })),
+          ...ai.map((a) => ({ dish: a.dish, ai: a, active: true })),
+        ]);
         this.loading.set(false);
       },
       error: (e: unknown) => {
@@ -173,38 +223,94 @@ export class DishListPage {
     });
   }
 
-  toggleActive(dish: Dish, event: MatSlideToggleChange): void {
-    this.api.setDishActive(dish.id, event.checked).subscribe({
-      next: (updated) => {
-        this.dishes.update((list) => list.map((d) => (d.id === updated.id ? updated : d)));
-        this.snack.open(
-          updated.active ? `"${updated.name}" ظاهرة في التطبيق` : `"${updated.name}" اتخفت من التطبيق`,
-          undefined,
-          { duration: 2500 },
-        );
-      },
-      error: (e: unknown) => {
-        event.source.checked = !event.checked;
-        this.snack.open(errorMessage(e), 'تمام', { duration: 5000 });
-      },
-    });
+  private replace(row: Row, next: Row): void {
+    this.rows.update((list) => list.map((r) => (r === row ? next : r)));
   }
 
-  remove(dish: Dish): void {
-    const data: ConfirmData = {
-      title: `مسح "${dish.name}"؟`,
-      message: 'الأكلة هتتمسح نهائيًا من التطبيق. لو عايز تخفيها بس، اقفل "ظاهرة" بدل المسح.',
-      confirm: 'مسح',
-      danger: true,
+  toggleActive(row: Row, event: MatSlideToggleChange): void {
+    const name = row.dish.name;
+    const done = (active: boolean) =>
+      this.snack.open(active ? `"${name}" ظاهرة في التطبيق` : `"${name}" اتخفت من التطبيق`, undefined, {
+        duration: 2500,
+      });
+    const failed = (e: unknown) => {
+      event.source.checked = !event.checked;
+      this.snack.open(errorMessage(e), 'تمام', { duration: 5000 });
     };
+
+    if (row.ai) {
+      // AI dishes: shown = TRUSTED, hidden = HIDDEN (still on the AI page under "مخفية").
+      const status: AiDishStatus = event.checked ? 'TRUSTED' : 'HIDDEN';
+      this.api.setAiDishStatus(row.ai.id, status).subscribe({
+        next: () => {
+          this.replace(row, { ...row, ai: { ...row.ai!, status, adminLocked: true }, active: event.checked });
+          done(event.checked);
+        },
+        error: failed,
+      });
+      return;
+    }
+    this.api.setDishActive(row.dish.id, event.checked).subscribe({
+      next: (updated) => {
+        this.replace(row, { dish: updated, active: updated.active });
+        done(updated.active);
+      },
+      error: failed,
+    });
+  }
+
+  /** Full recipe of an approved AI dish; the dialog can also change its status. */
+  openAi(row: Row): void {
+    if (!row.ai) return;
+    this.dialog
+      .open<AiDishDialog, AdminAiDish, AiDishStatus>(AiDishDialog, { data: row.ai, width: '620px' })
+      .afterClosed()
+      .subscribe((status) => {
+        if (!status || !row.ai || status === row.ai.status) return;
+        this.api.setAiDishStatus(row.ai.id, status).subscribe({
+          next: () => {
+            if (status === 'TRUSTED' || status === 'HIDDEN') {
+              this.replace(row, {
+                ...row,
+                ai: { ...row.ai!, status, adminLocked: true },
+                active: status === 'TRUSTED',
+              });
+            } else {
+              // Rejected or back to automatic rules: no longer shown to everyone.
+              this.rows.update((list) => list.filter((r) => r !== row));
+            }
+            this.snack.open('اتحفظت', undefined, { duration: 2500 });
+          },
+          error: (e: unknown) => this.snack.open(errorMessage(e), 'تمام', { duration: 5000 }),
+        });
+      });
+  }
+
+  remove(row: Row): void {
+    const data: ConfirmData = row.ai
+      ? {
+          title: `مسح "${row.dish.name}"؟`,
+          message:
+            'دي أكلة من الذكاء الاصطناعي. هتتمسح هي وتقييماتها، ولو اتقترحت تاني هتتحفظ من جديد. ' +
+            'لو عايز تمنعها خالص، ارفضها من صفحة الذكاء الاصطناعي.',
+          confirm: 'مسح',
+          danger: true,
+        }
+      : {
+          title: `مسح "${row.dish.name}"؟`,
+          message: 'الأكلة هتتمسح نهائيًا من التطبيق. لو عايز تخفيها بس، اقفل "ظاهرة" بدل المسح.',
+          confirm: 'مسح',
+          danger: true,
+        };
     this.dialog
       .open(ConfirmDialog, { data, width: '420px' })
       .afterClosed()
       .subscribe((ok?: boolean) => {
         if (!ok) return;
-        this.api.deleteDish(dish.id).subscribe({
+        const request = row.ai ? this.api.deleteAiDish(row.ai.id) : this.api.deleteDish(row.dish.id);
+        request.subscribe({
           next: () => {
-            this.dishes.update((list) => list.filter((d) => d.id !== dish.id));
+            this.rows.update((list) => list.filter((r) => r !== row));
             this.snack.open('اتمسحت', undefined, { duration: 2500 });
           },
           error: (e: unknown) => this.snack.open(errorMessage(e), 'تمام', { duration: 5000 }),

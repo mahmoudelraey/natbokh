@@ -10,6 +10,7 @@ import '../../state/ai_state.dart';
 import '../../models/dish.dart';
 import '../../services/api_client.dart';
 import '../../services/device_id.dart';
+import '../../services/step_speaker.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
 
@@ -35,6 +36,10 @@ class _CookScreenState extends ConsumerState<CookScreen> {
 
   bool get _running => _timer?.isActive ?? false;
 
+  /// "صوت": reads each step aloud (remembered for next time).
+  final StepSpeaker _speaker = StepSpeaker();
+  bool _voiceOn = false;
+
   @override
   void initState() {
     super.initState();
@@ -43,11 +48,17 @@ class _CookScreenState extends ConsumerState<CookScreen> {
       _remaining = _total = _dish!.steps.first.seconds;
     }
     // TODO: keep the screen awake while cooking (wakelock_plus package).
+    StepSpeaker.savedChoice().then((on) {
+      if (!mounted || !on || _dish == null) return;
+      setState(() => _voiceOn = true);
+      _readStep();
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _speaker.stop();
     super.dispose();
   }
 
@@ -57,6 +68,45 @@ class _CookScreenState extends ConsumerState<CookScreen> {
       _step = index;
       _remaining = _total = _dish!.steps[index].seconds;
     });
+    _readStep();
+  }
+
+  /// Text read for the current step: "الخطوة ٢ من ٥. …".
+  String _stepSpeech() {
+    final dish = _dish!;
+    final step = dish.steps[_step];
+    final minutes = (step.seconds / 60).round();
+    final time = step.seconds <= 0
+        ? ''
+        : minutes >= 1
+            ? ' المدة حوالي ${arNum(minutes)} ${minutes == 1 ? 'دقيقة' : minutes <= 10 ? 'دقايق' : 'دقيقة'}.'
+            : ' المدة ${arNum(step.seconds)} ثانية.';
+    return 'الخطوة ${arNum(_step + 1)} من ${arNum(dish.steps.length)}. ${step.text}.$time';
+  }
+
+  Future<void> _speak(String text) async {
+    if (!_voiceOn) return;
+    try {
+      await _speaker.say(text);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _voiceOn = false);
+      StepSpeaker.saveChoice(false);
+      showSoon(context, e is SpeakerException ? e.message : 'الصوت مش شغال على الموبايل ده');
+    }
+  }
+
+  void _readStep() => _speak(_stepSpeech());
+
+  Future<void> _toggleVoice() async {
+    final on = !_voiceOn;
+    setState(() => _voiceOn = on);
+    StepSpeaker.saveChoice(on);
+    if (on) {
+      _readStep();
+    } else {
+      await _speaker.stop();
+    }
   }
 
   /// Last step done. For AI dishes ask "الأكلة نجحت معاك؟": enough real
@@ -115,6 +165,7 @@ class _CookScreenState extends ConsumerState<CookScreen> {
         HapticFeedback.heavyImpact();
         setState(() => _remaining = 0);
         showSoon(context, 'الوقت خلص!');
+        _speak('الوقت خلص');
       } else {
         setState(() => _remaining--);
       }
@@ -158,24 +209,39 @@ class _CookScreenState extends ConsumerState<CookScreen> {
                           color: p.text),
                     ),
                   ),
-                  Container(
-                    height: 56,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    decoration: BoxDecoration(
-                      color: p.limeDeep,
+                  Semantics(
+                    button: true,
+                    toggled: _voiceOn,
+                    label: _voiceOn ? 'اقفل قراية الخطوات' : 'اقرا الخطوات بصوت عالي',
+                    child: Material(
+                      color: _voiceOn ? AppColors.lime : p.surface2,
                       borderRadius: BorderRadius.circular(28),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.volume_up_outlined,
-                            size: 20, color: p.limeText),
-                        const SizedBox(width: 8),
-                        Text('صوت',
-                            style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: p.limeText)),
-                      ],
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(28),
+                        onTap: _toggleVoice,
+                        // Long press: read the current step again.
+                        onLongPress: _voiceOn ? _readStep : null,
+                        child: Container(
+                          height: 56,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Row(
+                            children: [
+                              Icon(
+                                  _voiceOn
+                                      ? Icons.volume_up_rounded
+                                      : Icons.volume_off_outlined,
+                                  size: 20,
+                                  color: _voiceOn ? const Color(0xFF0C0C0E) : p.text),
+                              const SizedBox(width: 8),
+                              Text('صوت',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: _voiceOn ? const Color(0xFF0C0C0E) : p.text)),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],

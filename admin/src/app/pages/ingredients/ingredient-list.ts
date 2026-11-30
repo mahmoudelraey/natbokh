@@ -14,6 +14,7 @@ import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
 import { AdminIngredient, CATEGORY_LABEL } from '../../core/models';
 import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
+import { matchesQuery } from '../../shared/search';
 import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
 
 @Component({
@@ -39,7 +40,7 @@ import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
       <span class="grow"></span>
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
         <mat-icon matPrefix>search</mat-icon>
-        <input matInput placeholder="دوّر" [ngModel]="query()" (ngModelChange)="query.set($event)" />
+        <input matInput placeholder="دوّر بالاسم أو القسم" [ngModel]="query()" (ngModelChange)="query.set($event)" />
       </mat-form-field>
       <button matButton="filled" (click)="edit(null)"><mat-icon>add</mat-icon> مكون جديد</button>
     </div>
@@ -147,10 +148,10 @@ export class IngredientListPage {
   protected readonly chipsCount = computed(() => this.items().filter((i) => i.selectable).length);
   protected readonly staplesCount = computed(() => this.items().filter((i) => i.staple).length);
   protected readonly filtered = computed(() => {
-    const q = this.query().trim();
-    return q
-      ? this.items().filter((i) => i.name.includes(q) || i.aliases.some((a) => a.includes(q)))
-      : this.items();
+    const q = this.query();
+    return this.items().filter((i) =>
+      matchesQuery(q, i.name, ...i.aliases, i.category ? CATEGORY_LABEL[i.category] : ''),
+    );
   });
 
   constructor() {
