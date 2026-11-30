@@ -168,6 +168,7 @@ Flyway migrations in `src/main/resources/db/migration`:
 - `V2__seed.sql` — 21 ingredients, 8 dishes with steps
 - `V3__ai_dishes.sql` — `ai_dish`, `ai_dish_feedback` (saved AI dishes and ratings)
 - `V4__ingredient_categories.sql` — `ingredient.category` (6 Home screen groups) and 74 more ingredients with aliases
+- `V6__ai_dish_cuisine.sql` — `ai_dish.cuisine`: AI dishes are saved and reused per cuisine
 - `V5__cumin_selectable.sql` — كمون becomes a normal spice the user picks (staples are now زيت، ملح، مية)
 
 To add a dish, add a new migration (`V3__more_dishes.sql`). Never edit a migration

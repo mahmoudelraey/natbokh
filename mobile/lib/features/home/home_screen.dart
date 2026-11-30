@@ -22,7 +22,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  final IngredientRecognizer _recognizer = MockIngredientRecognizer();
+  final IngredientRecognizer _recognizer = SpeechIngredientRecognizer();
   final _search = TextEditingController();
   String _query = '';
   String? _transcript;
@@ -30,21 +30,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _recognizer.stop();
     _search.dispose();
     super.dispose();
   }
 
+  /// Mic: tap to talk (words appear live), tap again to stop early.
+  /// The ingredients heard are added to the selection.
   Future<void> _listen() async {
-    if (_listening) return;
-    setState(() => _listening = true);
-    final text = await _recognizer.listen();
-    final synonyms = ref.read(catalogProvider).synonyms;
-    ref.read(kitchenProvider.notifier).addAll(parseIngredients(text, synonyms));
-    if (!mounted) return;
+    if (_listening) {
+      await _recognizer.stop();
+      return;
+    }
     setState(() {
-      _listening = false;
-      _transcript = text;
+      _listening = true;
+      _transcript = null;
     });
+    try {
+      final text = await _recognizer.listen(
+        onPartial: (t) {
+          if (mounted) setState(() => _transcript = t);
+        },
+      );
+      final synonyms = ref.read(catalogProvider).synonyms;
+      final found = parseIngredients(text, synonyms);
+      ref.read(kitchenProvider.notifier).addAll(found);
+      if (!mounted) return;
+      setState(() => _transcript = text.trim().isEmpty ? null : text);
+      if (text.trim().isNotEmpty && found.isEmpty) {
+        showSoon(context, 'مالقيتش مكونات أعرفها في الكلام ده. جرّب تاني أو اختار بنفسك.');
+      }
+    } on RecognizerException catch (e) {
+      if (mounted) showSoon(context, e.message);
+    } finally {
+      if (mounted) setState(() => _listening = false);
+    }
   }
 
   void _openCategory(IngredientCategory category) {
@@ -1218,7 +1238,9 @@ class _VoiceCard extends StatelessWidget {
                   ),
                 ),
               const SizedBox(width: 10),
-              SectionLabel(listening ? 'بسمعك…' : 'المساعد الصوتي'),
+              Expanded(
+                child: SectionLabel(listening ? 'بسمعك… اضغط تاني لما تخلص' : 'المساعد الصوتي'),
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -1251,7 +1273,7 @@ class _VoiceCard extends StatelessWidget {
           Center(
             child: Semantics(
               button: true,
-              label: 'اتكلم',
+              label: listening ? 'وقّف' : 'اتكلم',
               child: GestureDetector(
                 onTap: onListen,
                 child: Container(
@@ -1264,16 +1286,9 @@ class _VoiceCard extends StatelessWidget {
                       BoxShadow(color: p.limeGlow, blurRadius: 28),
                     ],
                   ),
-                  child: listening
-                      ? const Padding(
-                          padding: EdgeInsets.all(22),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: AppColors.ink,
-                          ),
-                        )
-                      : const Icon(Icons.mic_none_rounded,
-                          color: AppColors.ink, size: 30),
+                  // Stop button while listening (tap to finish early).
+                  child: Icon(listening ? Icons.stop_rounded : Icons.mic_none_rounded,
+                      color: AppColors.ink, size: listening ? 34 : 30),
                 ),
               ),
             ),

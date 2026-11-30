@@ -17,6 +17,7 @@ dependencies:
   url_launcher: any
   http: any
   shared_preferences: any
+  speech_to_text: any
 
 dev_dependencies:
   flutter_test:

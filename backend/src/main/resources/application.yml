@@ -30,6 +30,8 @@ app:
     suggestions-count: ${AI_SUGGESTIONS:5}   # dishes asked from EACH provider
     max-tokens: ${AI_MAX_TOKENS:1400}       # default answer length cap
     cache-minutes: 60
+    # Kitchen the AI cooks from. Only EGYPTIAN for now (see ai/Cuisine.java to add more).
+    cuisine: ${AI_CUISINE:EGYPTIAN}
     # Every AI dish is saved. A saved dish becomes TRUSTED (joins the normal catalog)
     # after this many devices really cooked it to the end with at least as many 👍 as 👎.
     # Start at 1 while there are few users; raise it later.

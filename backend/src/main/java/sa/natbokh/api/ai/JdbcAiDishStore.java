@@ -28,13 +28,13 @@ public class JdbcAiDishStore implements AiDishStore {
     }
 
     @Override
-    public StoredDish save(String provider, DishDto dish) {
+    public StoredDish save(String provider, String cuisine, DishDto dish) {
         String meals = dish.meals() == null ? ""
                 : dish.meals().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
         // On a duplicate name: count it and return the dish we already have.
         return jdbc.queryForObject("""
-                        insert into ai_dish (id, name, name_key, provider, meals, payload)
-                        values (?, ?, ?, ?, ?, cast(? as jsonb))
+                        insert into ai_dish (id, name, name_key, provider, meals, cuisine, payload)
+                        values (?, ?, ?, ?, ?, ?, cast(? as jsonb))
                         on conflict (name_key) do update
                             set times_suggested = ai_dish.times_suggested + 1,
                                 updated_at = now()
@@ -42,20 +42,21 @@ public class JdbcAiDishStore implements AiDishStore {
                         """,
                 storedMapper(),
                 dish.id(), truncate(dish.name(), 160), truncate(AiJob.normalize(dish.name()), 160),
-                provider, meals, write(dish));
+                provider, meals, cuisine, write(dish));
     }
 
     @Override
-    public List<StoredDish> findReusable(Meal meal, int limit) {
+    public List<StoredDish> findReusable(Meal meal, String cuisine, int limit) {
         return jdbc.query("""
                         select id, provider, status, payload::text from ai_dish
                         where status in ('PENDING', 'TRUSTED')
+                          and cuisine = ?
                           and (cast(? as varchar) is null or meals = '' or position(cast(? as varchar) in meals) > 0)
                         order by (status = 'TRUSTED') desc, completions desc, times_suggested desc, created_at desc
                         limit ?
                         """,
                 storedMapper(),
-                meal == null ? null : meal.name(), meal == null ? "" : meal.name(), limit);
+                cuisine, meal == null ? null : meal.name(), meal == null ? "" : meal.name(), limit);
     }
 
     @Override

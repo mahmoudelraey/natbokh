@@ -59,16 +59,6 @@ public class AiSuggestionService {
             Mood.FAMILY, "يكفي العيلة كلها",
             Mood.HEALTHY, "صحي وقليل الدهون");
 
-    static final String SYSTEM_PROMPT = """
-            انت شيف بيتي شاطر بتساعد الناس في السعودية ومصر يطبخوا من اللي عندهم في البيت.
-            قواعد مهمة:
-            - اقترح أكلات حقيقية ومعروفة في البيوت العربية فقط. متخترعش أكلات غريبة.
-            - اكتب كل حاجة بالعربي البسيط.
-            - لما تستخدم مكون من اللي عند المستخدم، اكتب اسمه بالظبط زي ما هو مكتوب.
-            - الكميات واقعية والوحدات بسيطة: حبة، كيلو، جرام، كوب، ملعقة، معلقة صغيرة، علبة.
-            - كل خطوة جملة واحدة واضحة. "minutes" هو وقت المؤقت للخطوة (0 لو مفيش انتظار).
-            - رد بـ JSON فقط حسب الشكل المطلوب.
-            """;
 
     static final String SAVED_ID = "saved";
     static final String TRUSTED_LABEL = "مجرَّبة";
@@ -84,6 +74,8 @@ public class AiSuggestionService {
     private final AiDishStore store;
     private final ObjectMapper json;
     private final int count;
+    private final Cuisine cuisine;
+    private final String systemPrompt;
     private final Duration cacheTtl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<String, AiJob> jobs = new ConcurrentHashMap<>();
@@ -94,11 +86,14 @@ public class AiSuggestionService {
 
     @Autowired
     public AiSuggestionService(AiProperties props, CatalogService catalog, ObjectMapper json, AiDishStore store) {
-        this(buildSlots(props, json), catalog, json, store, props.suggestionsCount(), props.cacheMinutes());
+        this(buildSlots(props, json), catalog, json, store, props.suggestionsCount(), props.cacheMinutes(),
+                Cuisine.of(props.cuisine()));
     }
 
     AiSuggestionService(List<ProviderSlot> slots, CatalogService catalog, ObjectMapper json, AiDishStore store,
-                        int count, long cacheMinutes) {
+                        int count, long cacheMinutes, Cuisine cuisine) {
+        this.cuisine = cuisine;
+        this.systemPrompt = cuisine.systemPrompt();
         this.slots = List.copyOf(slots);
         this.catalog = catalog;
         this.store = store;
@@ -232,7 +227,7 @@ public class AiSuggestionService {
         AiProvider p = slot.provider();
         long started = System.currentTimeMillis();
         try {
-            String answer = p.chatJson(SYSTEM_PROMPT, prompt, AiRecipe.schema(), 0.7, slot.maxTokens());
+            String answer = p.chatJson(systemPrompt, prompt, AiRecipe.schema(), 0.7, slot.maxTokens());
             long ms = System.currentTimeMillis() - started;
             List<SuggestionDto> mapped = ctx.mapper().toSuggestions(
                     // Ids must not reveal the provider: use its position, not its name.
@@ -324,7 +319,7 @@ public class AiSuggestionService {
         List<SuggestionDto> out = new ArrayList<>();
         for (SuggestionDto s : mapped) {
             try {
-                AiDishStore.StoredDish stored = store.save(p.id(), s.dish());
+                AiDishStore.StoredDish stored = store.save(p.id(), cuisine.name(), s.dish());
                 if (!stored.status().reusable()) {
                     continue;
                 }
@@ -341,7 +336,8 @@ public class AiSuggestionService {
     private List<AiJob.Item> savedMatches(Set<String> have, Set<String> staples, Meal meal, Mood mood) {
         List<AiDishStore.StoredDish> stored;
         try {
-            stored = store.findReusable(meal, 300);
+            // Only dishes of the current cuisine are reused.
+            stored = store.findReusable(meal, cuisine.name(), 300);
         } catch (RuntimeException e) {
             log.warn("Could not read saved AI dishes: {}", e.toString());
             return List.of();
@@ -390,7 +386,8 @@ public class AiSuggestionService {
         if (mood != null) {
             p.append("المود: ").append(MOOD_AR.get(mood)).append(".\n");
         }
-        p.append("اقترح ").append(count).append(" أكلات مختلفة عن بعض بالظبط.\n");
+        p.append("اقترح ").append(count).append(" أكلات ").append(cuisine.adjective)
+                .append(" مختلفة عن بعض بالظبط.\n");
         p.append("كل أكلة لازم تعتمد أساسًا على المكونات اللي عندي، ومسموح بمكونين زيادة بالكتير.\n");
         if (!existing.isEmpty()) {
             p.append("متقترحش الأكلات دي لأنها موجودة عندنا بالفعل: ")

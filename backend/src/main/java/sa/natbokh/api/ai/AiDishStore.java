@@ -24,10 +24,10 @@ public interface AiDishStore {
      * Saves a dish, or — when a dish with the same normalized name exists — counts one more
      * suggestion and returns the existing one (so every user gets the same id for it).
      */
-    StoredDish save(String provider, DishDto dish);
+    StoredDish save(String provider, String cuisine, DishDto dish);
 
-    /** PENDING and TRUSTED dishes for the meal (any meal when null), most suggested first. */
-    List<StoredDish> findReusable(Meal meal, int limit);
+    /** PENDING and TRUSTED dishes of a cuisine for the meal (any meal when null), most suggested first. */
+    List<StoredDish> findReusable(Meal meal, String cuisine, int limit);
 
     /** TRUSTED dishes: shown in the normal catalog. */
     List<DishDto> findTrusted();

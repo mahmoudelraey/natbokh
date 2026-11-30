@@ -13,7 +13,9 @@ public record AiProperties(
         @DefaultValue("1400") int maxTokens,
         @DefaultValue("60") long cacheMinutes,
         List<Provider> providers,
-        @DefaultValue Trust trust) {
+        @DefaultValue Trust trust,
+        // Kitchen the AI cooks from (see Cuisine). EGYPTIAN for now.
+        @DefaultValue("EGYPTIAN") String cuisine) {
 
     public AiProperties {
         providers = providers == null ? List.of() : List.copyOf(providers);

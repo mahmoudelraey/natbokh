@@ -40,6 +40,7 @@ services:
       # No Ollama on a small server (too slow without a GPU).
       OLLAMA_ENABLED: "false"
       AI_TRUST_COMPLETIONS: ${AI_TRUST_COMPLETIONS:-1}
+      AI_CUISINE: ${AI_CUISINE:-EGYPTIAN}
       # Admin and API share one address, so browsers don't need CORS.
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:*}
       # Behind Caddy: trust X-Forwarded-* headers.

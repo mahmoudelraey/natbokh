@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Needed in release builds to reach the backend (debug builds add it automatically). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Voice input ("الكلام"): the phone's speech recognition needs the mic. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
     <!-- usesCleartextTraffic: allows plain http:// (the server has no domain/HTTPS yet).
          Remove it once the API is on https://. -->
@@ -43,6 +45,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

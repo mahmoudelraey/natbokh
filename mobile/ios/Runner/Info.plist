@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>علشان تقول المكونات اللي عندك بصوتك.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>علشان نحوّل كلامك لقائمة مكونات.</string>
 </dict>
 </plist>
