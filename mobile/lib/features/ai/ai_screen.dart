@@ -14,7 +14,10 @@ import '../../widgets/dish_image.dart';
 /// "اقتراحات ذكية": new recipes from the local AI model, based on what the
 /// user has. Opening an AI dish uses the same recipe and cook screens.
 class AiScreen extends ConsumerStatefulWidget {
-  const AiScreen({super.key});
+  const AiScreen({super.key, this.open = false});
+
+  /// "اقترح عليّا على طول": no ingredients, the AI chooses for the meal and mood.
+  final bool open;
 
   @override
   ConsumerState<AiScreen> createState() => _AiScreenState();
@@ -25,7 +28,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   void initState() {
     super.initState();
     // Start right away; reuses the last answer if nothing changed.
-    Future.microtask(() => ref.read(aiProvider.notifier).fetch());
+    Future.microtask(() => ref.read(aiProvider.notifier).fetch(open: widget.open));
   }
 
   @override
@@ -65,7 +68,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                           ],
                         ),
                         Text(
-                          '${kitchen.meal.label} · ${kitchen.mood.label} · ${arNum(kitchen.selected.length)} مكونات',
+                          widget.open
+                              ? '${kitchen.meal.label} · ${kitchen.mood.label} · من غير مكونات'
+                              : '${kitchen.meal.label} · ${kitchen.mood.label} · ${arNum(kitchen.selected.length)} مكونات',
                           style: TextStyle(fontSize: 14, color: p.muted),
                         ),
                       ],
@@ -77,7 +82,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     size: 56,
                     onTap: ai.status == AiStatus.loading
                         ? null
-                        : () => ref.read(aiProvider.notifier).fetch(force: true),
+                        : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
                   ),
                 ],
               ),
@@ -97,6 +102,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                           return _AiDishCard(
                             match: r.match,
                             tag: r.tag,
+                            open: ai.open,
                             emoji: ref.watch(catalogProvider).emoji,
                             onTap: () => context.push('/recipe/${r.match.dish.id}'),
                           );
@@ -105,7 +111,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     : switch (ai.status) {
                         AiStatus.error => _ErrorView(
                             message: ai.error ?? 'حصلت مشكلة',
-                            onRetry: () => ref.read(aiProvider.notifier).fetch(force: true),
+                            onRetry: () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
                           ),
                         _ => const _Thinking(),
                       },
@@ -206,9 +212,13 @@ class _AiDishCard extends StatelessWidget {
     required this.tag,
     required this.emoji,
     required this.onTap,
+    this.open = false,
   });
 
   final DishMatch match;
+
+  /// Asked without ingredients: list what the dish needs instead of "ناقصك".
+  final bool open;
 
   /// "مجرَّبة" / "محفوظة", or null for a brand-new AI dish.
   final String? tag;
@@ -274,7 +284,15 @@ class _AiDishCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 13, color: Color(0xFFC4C4CA))),
-                      if (match.missing.isNotEmpty) ...[
+                      if (open) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'محتاج: ${dish.ingredients.map((i) => '${emoji[i.name] ?? ''}${i.name}').join('، ')}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, color: Color(0xFFC4C4CA)),
+                        ),
+                      ] else if (match.missing.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(
                           'ناقصك: ${match.missing.map((m) => '${emoji[m] ?? ''}$m').join('، ')}',

@@ -19,7 +19,9 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/ai',
-      builder: (context, state) => const AiScreen(),
+      // /ai?open=1 = "اقترح عليّا على طول": no ingredients, AI picks for the meal and mood.
+      builder: (context, state) =>
+          AiScreen(open: state.uri.queryParameters['open'] == '1'),
     ),
     GoRoute(
       path: '/recipe/:id',

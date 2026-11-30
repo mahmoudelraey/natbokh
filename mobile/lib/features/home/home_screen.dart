@@ -204,6 +204,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ? () => context.push('/ai')
                                 : () => context.push('/suggestions'),
                       ),
+                      const SizedBox(height: 10),
+                      // Ask the AI straight away, without picking anything:
+                      // it suggests popular dishes for the chosen meal and mood.
+                      _AskAiDirectly(onTap: () => context.push('/ai?open=1')),
                       const AdBannerSlot(),
                     ],
                   ),
@@ -212,6 +216,63 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Secondary button under the main CTA: "مش عارف تختار؟ اقترح عليّا على طول".
+class _AskAiDirectly extends StatelessWidget {
+  const _AskAiDirectly({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final radius = BorderRadius.circular(28);
+    return Semantics(
+      button: true,
+      label: 'اقترح عليّا أكلة بالذكاء الاصطناعي من غير ما أختار مكونات',
+      excludeSemantics: true,
+      child: Material(
+        color: p.surface,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Container(
+            height: 50,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: AppColors.green.withValues(alpha: 0.55), width: 1.4),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.auto_awesome, size: 20, color: p.limeText),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: 'مش عارف تختار؟ ', style: TextStyle(color: p.muted)),
+                        TextSpan(
+                          text: 'اقترح عليّا على طول',
+                          style: TextStyle(color: p.text, fontWeight: FontWeight.w700),
+                        ),
+                      ]),
+                      maxLines: 1,
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

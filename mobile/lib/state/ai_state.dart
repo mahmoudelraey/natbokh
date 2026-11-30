@@ -23,6 +23,7 @@ class AiState {
     this.pending = 0,
     this.error,
     this.requestKey,
+    this.open = false,
   });
 
   /// `loading` can already have [results]: the fastest providers answered,
@@ -36,6 +37,10 @@ class AiState {
 
   /// Which ingredients/meal/mood the results belong to.
   final String? requestKey;
+
+  /// "اقترح عليّا على طول": asked without ingredients, so every ingredient is
+  /// something to buy, not something "missing".
+  final bool open;
 }
 
 /// Holds the last "اقتراحات ذكية" answer so the recipe and cook screens
@@ -53,34 +58,36 @@ class AiNotifier extends Notifier<AiState> {
     return const AiState();
   }
 
-  static String keyFor(KitchenState k) {
+  static String keyFor(KitchenState k, {bool open = false}) {
+    if (open) return 'open|${k.meal.name}|${k.mood.name}';
     final ingredients = k.selected.toList()..sort();
     return '${ingredients.join(',')}|${k.meal.name}|${k.mood.name}';
   }
 
   /// Asks every free AI provider at once and shows each answer as it arrives.
   /// Reuses the last answer when nothing changed (unless [force]).
-  Future<void> fetch({bool force = false}) async {
+  /// [open]: ignore the picked ingredients and let the AI choose for the meal and mood.
+  Future<void> fetch({bool force = false, bool open = false}) async {
     final kitchen = ref.read(kitchenProvider);
-    final key = keyFor(kitchen);
+    final key = keyFor(kitchen, open: open);
     if (!force && state.requestKey == key && state.status == AiStatus.done) return;
     if (!force && state.requestKey == key && state.status == AiStatus.loading) return;
 
     final gen = ++_generation;
-    state = AiState(status: AiStatus.loading, requestKey: key);
+    state = AiState(status: AiStatus.loading, requestKey: key, open: open);
     final api = ref.read(apiClientProvider);
     final started = DateTime.now();
 
     try {
       var snap = await api.startAiJob(
-        ingredients: kitchen.selected,
+        ingredients: open ? const <String>{} : kitchen.selected,
         mood: kitchen.mood,
         meal: kitchen.meal,
         fresh: force,
       );
       while (true) {
         if (gen != _generation) return; // a newer request took over
-        _apply(snap, key);
+        _apply(snap, key, open);
         if (snap.done) return;
         if (DateTime.now().difference(started) > _giveUpAfter) {
           _stopWaiting(key, timedOut: true);
@@ -95,17 +102,18 @@ class AiNotifier extends Notifier<AiState> {
       if (state.results.isNotEmpty) {
         _stopWaiting(key); // keep what we already have
       } else {
-        state = AiState(status: AiStatus.error, requestKey: key, error: e.toString());
+        state = AiState(status: AiStatus.error, requestKey: key, error: e.toString(), open: open);
       }
     }
   }
 
-  void _apply(AiJobSnapshot snap, String key) {
+  void _apply(AiJobSnapshot snap, String key, bool open) {
     final kitchen = ref.read(kitchenProvider);
     final catalog = ref.read(catalogProvider);
     bool isSpice(String name) => catalog.groupOf(name) == IngredientCategory.spices;
+    // Open mode: nothing was picked, so keep the AI's own order (best for the meal and mood).
     int score(AiResult r) =>
-        coverageOf(r.match.dish, kitchen.selected, catalog.staples, isSpice).score;
+        open ? 0 : coverageOf(r.match.dish, kitchen.selected, catalog.staples, isSpice).score;
 
     // Services answer at different times; keep the dish that uses most of what
     // the user picked on top (stable: ties keep the order they arrived in).
@@ -121,6 +129,7 @@ class AiNotifier extends Notifier<AiState> {
         status: AiStatus.error,
         requestKey: key,
         error: snap.error ?? 'المساعد مالقاش اقتراحات مناسبة، جرّب تزوّد مكونات',
+        open: open,
       );
       return;
     }
@@ -129,6 +138,7 @@ class AiNotifier extends Notifier<AiState> {
       requestKey: key,
       results: results,
       pending: snap.pending,
+      open: open,
     );
   }
 
@@ -139,6 +149,7 @@ class AiNotifier extends Notifier<AiState> {
         status: AiStatus.error,
         requestKey: key,
         error: timedOut ? 'المساعد اتأخر قوي، جرّب تاني بعد شوية' : 'حصلت مشكلة',
+        open: state.open,
       );
       return;
     }
@@ -146,6 +157,7 @@ class AiNotifier extends Notifier<AiState> {
       status: AiStatus.done,
       requestKey: key,
       results: state.results,
+      open: state.open,
     );
   }
 }

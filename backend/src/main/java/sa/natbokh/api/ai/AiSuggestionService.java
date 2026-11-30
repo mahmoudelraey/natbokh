@@ -180,8 +180,12 @@ public class AiSuggestionService {
         AiMapperContext ctx = new AiMapperContext(new AiDishMapper(catalog.listIngredients()),
                 catalog.listDishes().stream().map(DishDto::name).toList());
 
+        // No ingredients picked ("اقترح عليّا على طول"): popular dishes for the meal and mood.
+        boolean open = isOpen(have, ctx.mapper().staples());
+
         // 1) Dishes saved from earlier AI answers that fit (skipped for "اقتراحات تانية").
         List<AiJob.Item> saved = fresh ? List.of()
+                : open ? savedForOpen(request.meal(), request.mood())
                 : savedMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood());
         if (saved.size() >= count) {
             AiJob job = new AiJob(UUID.randomUUID().toString(), List.of());
@@ -205,8 +209,9 @@ public class AiSuggestionService {
         // Ask for dishes we don't already show: catalog + the saved ones above.
         List<String> avoid = new ArrayList<>(ctx.existing());
         saved.forEach(i -> avoid.add(i.suggestion().dish().name()));
-        String prompt = userPrompt(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(),
-                request.mood(), avoid);
+        String prompt = open
+                ? openPrompt(ctx.mapper().staples(), request.meal(), request.mood(), avoid)
+                : userPrompt(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood(), avoid);
         // Different seed per request so "fresh" results never reuse old dish ids.
         String seed = Long.toString(Math.abs((key + System.nanoTime()).hashCode()), 36);
 
@@ -220,7 +225,7 @@ public class AiSuggestionService {
         jobs.put(job.id(), job);
 
         for (ProviderSlot slot : chosen) {
-            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key));
+            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key, open));
         }
         return job;
     }
@@ -229,7 +234,7 @@ public class AiSuggestionService {
     }
 
     private void run(ProviderSlot slot, AiJob job, AiMapperContext ctx, String prompt, Set<String> have,
-                     SuggestionRequest request, String seed, String key) {
+                     SuggestionRequest request, String seed, String key, boolean open) {
         AiProvider p = slot.provider();
         long started = System.currentTimeMillis();
         try {
@@ -243,9 +248,10 @@ public class AiSuggestionService {
             Set<String> spices = ctx.mapper().spices();
             int required = SuggestionRanker.requiredMain(have, staples, spices, MIN_MAIN_AI);
             List<SuggestionDto> list = persist(p, mapped, have, staples).stream()
-                    .filter(s -> s.missing().size() <= 3)
+                    // Open mode: the user picked nothing, so everything is "missing" by design.
+                    .filter(s -> open || s.missing().size() <= 3)
                     // The model sometimes suggests dishes that ignore what the user has.
-                    .filter(s -> SuggestionRanker.isRelevant(coverage(s, have, staples, spices), required))
+                    .filter(s -> open || SuggestionRanker.isRelevant(coverage(s, have, staples, spices), required))
                     .sorted(Comparator
                             .comparing((SuggestionDto s) -> coverage(s, have, staples, spices).score(),
                                     Comparator.reverseOrder())
@@ -347,6 +353,36 @@ public class AiSuggestionService {
         return out;
     }
 
+    /** True when the user picked no real ingredient (only basics or nothing). */
+    static boolean isOpen(Set<String> have, Set<String> staples) {
+        return have.stream().allMatch(staples::contains);
+    }
+
+    /**
+     * Open mode: saved dishes for the meal, mood matches and TRUSTED ones first, the rest
+     * shuffled so the same button gives some variety.
+     */
+    private List<AiJob.Item> savedForOpen(Meal meal, Mood mood) {
+        List<AiDishStore.StoredDish> stored;
+        try {
+            stored = new ArrayList<>(store.findReusable(meal, cuisine.name(), 300));
+        } catch (RuntimeException e) {
+            log.warn("Could not read saved AI dishes: {}", e.toString());
+            return List.of();
+        }
+        java.util.Collections.shuffle(stored);
+        stored.sort(Comparator
+                .comparing((AiDishStore.StoredDish d) -> !(mood != null && d.dish().moods() != null
+                        && d.dish().moods().contains(mood)))
+                .thenComparing(d -> d.status() != AiDishStatus.TRUSTED));
+        return stored.stream()
+                .limit(count)
+                .map(d -> new AiJob.Item(SAVED_ID,
+                        d.status() == AiDishStatus.TRUSTED ? TRUSTED_LABEL : SAVED_LABEL,
+                        rematch(d.dish(), Set.of(), Set.of())))
+                .toList();
+    }
+
     /** Saved dishes that fit what the user has (same rules as the normal suggestions). */
     private List<AiJob.Item> savedMatches(Set<String> have, Set<String> staples, Set<String> spices,
                                           Meal meal, Mood mood) {
@@ -423,6 +459,31 @@ public class AiSuggestionService {
         p.append("رتّب الأكلات من الأنسب للأقل: الأولى هي الأكلة ").append(cuisine.adjective)
                 .append(" المشهورة اللي بتستخدم أكبر عدد من المكونات دي ")
                 .append("(مثلًا: مكرونة + عدس + طماطم ← كشري، مكرونة + طماطم ← مكرونة بالصلصة).\n");
+        if (!existing.isEmpty()) {
+            p.append("متقترحش الأكلات دي لأنها موجودة عندنا بالفعل: ")
+                    .append(String.join("، ", existing))
+                    .append(".\n");
+        }
+        p.append("لكل أكلة: اسم، وصف قصير، الوقت الكلي بالدقايق، المستوى، عدد الأفراد، ")
+                .append("المكونات بالكميات، والخطوات (من ٣ لـ ٥ خطوات، كل خطوة جملة قصيرة).");
+        return p.toString();
+    }
+
+    /** "اقترح عليّا على طول": no ingredients, just the meal and the mood. */
+    String openPrompt(Set<String> staples, Meal meal, Mood mood, List<String> existing) {
+        StringBuilder p = new StringBuilder();
+        p.append("معنديش مكونات معينة، اقترح عليّا انت.\n");
+        if (meal != null) {
+            p.append("الوجبة: ").append(MEAL_AR.get(meal)).append(".\n");
+        }
+        if (mood != null) {
+            p.append("المود: ").append(MOOD_AR.get(mood)).append(".\n");
+        }
+        p.append("اقترح ").append(count).append(" أكلات ").append(cuisine.adjective)
+                .append(" مشهورة ومحبوبة، مختلفة عن بعض بالظبط، ومكوناتها سهل تتلاقي في أي سوبر ماركت.\n");
+        p.append("نوّع بينهم (مثلًا: أكلة فيها لحمة أو فراخ، أكلة نباتية، أكلة نشويات)، ")
+                .append("ورتّبهم من الأنسب للوجبة والمود للأقل.\n");
+        p.append("الأساسيات موجودة دايمًا: ").append(String.join("، ", staples)).append(".\n");
         if (!existing.isEmpty()) {
             p.append("متقترحش الأكلات دي لأنها موجودة عندنا بالفعل: ")
                     .append(String.join("، ", existing))

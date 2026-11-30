@@ -252,4 +252,15 @@ void main() {
     expect(egyptian, greaterThan(saudiHigh));
     expect(saudiHigh, greaterThan(plain));
   });
+
+  test('Asking the AI directly has its own request key', () {
+    const k = KitchenState(
+      selected: {'رز', 'فراخ'},
+      mode: InputMode.pick,
+      mood: Mood.fast,
+      meal: Meal.lunch,
+    );
+    expect(AiNotifier.keyFor(k, open: true), 'open|lunch|fast');
+    expect(AiNotifier.keyFor(k), isNot(startsWith('open|')));
+  });
 }
