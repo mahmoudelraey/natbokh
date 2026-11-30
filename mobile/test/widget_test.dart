@@ -8,6 +8,8 @@ import 'package:natbokh_eh/state/ai_state.dart';
 import 'package:natbokh_eh/services/ingredient_recognizer.dart';
 import 'package:natbokh_eh/state/kitchen_state.dart';
 import 'package:natbokh_eh/utils/arabic.dart';
+import 'package:natbokh_eh/utils/speech_text.dart';
+import 'package:natbokh_eh/services/step_speaker.dart';
 
 void main() {
   test('Arabic digits', () {
@@ -213,5 +215,41 @@ void main() {
     expect(isRelevant(fries, required), isFalse);
     expect(isRelevant(mashed, required), isFalse); // only shares a spice
     expect(isRelevant(koshari, required), isTrue);
+  });
+
+  test('Recipe text is cleaned before it is read aloud', () {
+    expect(cleanSpeech('ضيف ½ كوب رز - و٢ م.ك زيت'), 'ضيف نص كوب رز، و٢ معلقة كبيرة زيت');
+    expect(cleanSpeech('سخّن الفرن على 180° (حرارة متوسطة) 🔥'), 'سخّن الفرن على 180 درجة، حرارة متوسطة');
+    expect(cleanSpeech('200 جم لحمة / فراخ'), '200 جرام لحمة أو فراخ');
+    expect(cleanSpeech('حط الجبنة'), 'حط الجبنة');
+    expect(durationSpeech(120), 'حوالي دقيقتين');
+    expect(durationSpeech(300), 'حوالي ٥ دقايق');
+    expect(durationSpeech(900), 'حوالي ١٥ دقيقة');
+    expect(durationSpeech(0), '');
+  });
+
+  test('Step sentence matches the server one', () {
+    final dish = Dish.fromJson({
+      'id': 'koshari', 'name': 'كشري', 'subtitle': '', 'minutes': 60, 'level': 'سهلة',
+      'moods': ['FAMILY'], 'meals': ['LUNCH'],
+      'cardColor': '#FFC46B', 'baseColor': '#8B5A2B', 'toppingColor': '#E8C07A',
+      'ingredients': [
+        {'name': 'عدس', 'qty': 1.0, 'unit': 'كوب'},
+      ],
+      'steps': [
+        {'text': 'اسلق العدس', 'seconds': 600, 'uses': ['عدس']},
+        {'text': 'قدّم', 'seconds': 0, 'uses': []},
+      ],
+    });
+    expect(stepSpeech(dish, 0), 'الخطوة ١ من ٢. اسلق العدس. المدة حوالي ١٠ دقايق.');
+    expect(stepSpeech(dish, 1), 'الخطوة ٢ من ٢. قدّم.');
+  });
+
+  test('Egyptian and high-quality voices are preferred', () {
+    final egyptian = voiceScore(name: 'ar-xa-x-arz-local', locale: 'ar-eg');
+    final saudiHigh = voiceScore(name: 'ar-xa-x-arc-local', locale: 'ar-sa', quality: 400);
+    final plain = voiceScore(name: 'ar-xa-x-ard-local', locale: 'ar');
+    expect(egyptian, greaterThan(saudiHigh));
+    expect(saudiHigh, greaterThan(plain));
   });
 }

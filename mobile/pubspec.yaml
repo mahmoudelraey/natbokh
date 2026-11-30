@@ -19,6 +19,7 @@ dependencies:
   shared_preferences: any
   speech_to_text: any
   flutter_tts: any
+  audioplayers: any
 
 dev_dependencies:
   flutter_test:

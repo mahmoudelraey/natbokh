@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -179,6 +180,28 @@ class ApiClient {
       throw ApiException(message);
     }
     return jsonDecode(body);
+  }
+
+  /// Egyptian voice (mp3) for one cook-mode step, or null when the server has
+  /// no voice right now (the app then uses the phone's own voice).
+  Future<Uint8List?> fetchStepAudio(String dishId, int index) =>
+      _getAudio('/api/v1/tts/dishes/${Uri.encodeComponent(dishId)}/steps/$index');
+
+  /// Fixed sentences: "time-up", "done".
+  Future<Uint8List?> fetchPhraseAudio(String name) =>
+      _getAudio('/api/v1/tts/phrases/${Uri.encodeComponent(name)}');
+
+  Future<Uint8List?> _getAudio(String path) async {
+    try {
+      final res = await _client
+          .get(Uri.parse('$baseUrl$path'), headers: {'Accept': 'audio/mpeg'})
+          // First time a step is generated on the server it takes a moment.
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) return res.bodyBytes;
+      return null; // 204 = no server voice, 404 = unknown dish/step
+    } catch (_) {
+      return null; // offline or slow: fall back to the phone's voice
+    }
   }
 
   Future<List<dynamic>> _getList(String path) async {

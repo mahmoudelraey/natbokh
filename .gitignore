@@ -22,3 +22,6 @@ backend/config/
 *.pem
 *.key
 *_private
+
+# Generated cook-mode voice files (local runs)
+backend/data/

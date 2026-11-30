@@ -9,7 +9,9 @@ RUN mvn -q -B -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-RUN addgroup -S app && adduser -S app -G app
+RUN addgroup -S app && adduser -S app -G app \
+    # Saved cook-mode voice files (a Docker volume is mounted here and keeps this owner).
+    && mkdir -p /data/tts && chown app:app /data/tts
 COPY --from=build /src/target/*.jar app.jar
 USER app
 EXPOSE 8080

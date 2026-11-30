@@ -37,13 +37,14 @@ class _CookScreenState extends ConsumerState<CookScreen> {
   bool get _running => _timer?.isActive ?? false;
 
   /// "صوت": reads each step aloud (remembered for next time).
-  final StepSpeaker _speaker = StepSpeaker();
+  late final StepSpeaker _speaker;
   bool _voiceOn = false;
 
   @override
   void initState() {
     super.initState();
     _dish = findDish(ref, widget.dishId);
+    _speaker = StepSpeaker(api: ref.read(apiClientProvider));
     if (_dish != null) {
       _remaining = _total = _dish!.steps.first.seconds;
     }
@@ -58,7 +59,7 @@ class _CookScreenState extends ConsumerState<CookScreen> {
   @override
   void dispose() {
     _timer?.cancel();
-    _speaker.stop();
+    _speaker.dispose();
     super.dispose();
   }
 
@@ -71,23 +72,11 @@ class _CookScreenState extends ConsumerState<CookScreen> {
     _readStep();
   }
 
-  /// Text read for the current step: "الخطوة ٢ من ٥. …".
-  String _stepSpeech() {
-    final dish = _dish!;
-    final step = dish.steps[_step];
-    final minutes = (step.seconds / 60).round();
-    final time = step.seconds <= 0
-        ? ''
-        : minutes >= 1
-            ? ' المدة حوالي ${arNum(minutes)} ${minutes == 1 ? 'دقيقة' : minutes <= 10 ? 'دقايق' : 'دقيقة'}.'
-            : ' المدة ${arNum(step.seconds)} ثانية.';
-    return 'الخطوة ${arNum(_step + 1)} من ${arNum(dish.steps.length)}. ${step.text}.$time';
-  }
-
-  Future<void> _speak(String text) async {
+  /// Reads [say] when the voice is on; turns the voice off if the phone can't.
+  Future<void> _speak(Future<void> Function() say) async {
     if (!_voiceOn) return;
     try {
-      await _speaker.say(text);
+      await say();
     } catch (e) {
       if (!mounted) return;
       setState(() => _voiceOn = false);
@@ -96,7 +85,14 @@ class _CookScreenState extends ConsumerState<CookScreen> {
     }
   }
 
-  void _readStep() => _speak(_stepSpeech());
+  /// Current step, then downloads the next one so it plays instantly.
+  void _readStep() {
+    final dish = _dish;
+    if (dish == null) return;
+    final index = _step;
+    _speak(() => _speaker.sayStep(dish, index));
+    if (_voiceOn) _speaker.prefetchStep(dish, index + 1);
+  }
 
   Future<void> _toggleVoice() async {
     final on = !_voiceOn;
@@ -165,7 +161,7 @@ class _CookScreenState extends ConsumerState<CookScreen> {
         HapticFeedback.heavyImpact();
         setState(() => _remaining = 0);
         showSoon(context, 'الوقت خلص!');
-        _speak('الوقت خلص');
+        _speak(() => _speaker.sayPhrase('time-up', 'الوقت خلص'));
       } else {
         setState(() => _remaining--);
       }

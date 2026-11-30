@@ -41,10 +41,19 @@ services:
       OLLAMA_ENABLED: "false"
       AI_TRUST_COMPLETIONS: ${AI_TRUST_COMPLETIONS:-1}
       AI_CUISINE: ${AI_CUISINE:-EGYPTIAN}
+      # Egyptian voice for cook mode (Azure Speech, Free F0). Empty = phones use their own voice.
+      AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
+      AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-}
+      TTS_VOICE: ${TTS_VOICE:-ar-EG-SalmaNeural}
+      TTS_MONTHLY_CHARS: ${TTS_MONTHLY_CHARS:-450000}
+      TTS_CACHE_DIR: /data/tts
       # Admin and API share one address, so browsers don't need CORS.
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:*}
       # Behind Caddy: trust X-Forwarded-* headers.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+    volumes:
+      # Generated voice files: made once, reused by every user, kept across deploys.
+      - tts-data:/data/tts
 
   web:
     build: ../admin
@@ -66,5 +75,6 @@ services:
 
 volumes:
   db-data:
+  tts-data:
   caddy-data:
   caddy-config:

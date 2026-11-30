@@ -23,6 +23,15 @@ server:
   port: ${PORT:8080}
 
 app:
+  # Egyptian voice that reads cook-mode steps. Off until AZURE_SPEECH_KEY is set;
+  # each sentence is generated once and saved, so the free quota lasts.
+  tts:
+    key: ${AZURE_SPEECH_KEY:}
+    region: ${AZURE_SPEECH_REGION:}
+    voice: ${TTS_VOICE:ar-EG-SalmaNeural}
+    rate: ${TTS_RATE:-8%}
+    monthly-char-limit: ${TTS_MONTHLY_CHARS:450000}
+    cache-dir: ${TTS_CACHE_DIR:./data/tts}
   ai:
     # "اقتراحات ذكية": every provider below that is configured and still has free
     # quota gets the request IN PARALLEL. The app shows each answer as it arrives.
