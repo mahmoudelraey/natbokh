@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/dish.dart';
+import 'device_id.dart';
 
 /// Backend address. Override per run:
 ///   flutter run -d chrome --dart-define=API_URL=http://localhost:8080
@@ -57,6 +58,8 @@ class AiJobSnapshot {
     required this.pending,
     required this.results,
     this.error,
+    this.remaining,
+    this.limitReached = false,
   });
 
   final String id;
@@ -67,6 +70,12 @@ class AiJobSnapshot {
   /// Generic message when everything finished without a dish.
   final String? error;
 
+  /// AI requests this phone has left today (null when not counted).
+  final int? remaining;
+
+  /// Today's limit was reached: only saved dishes were shown.
+  final bool limitReached;
+
   factory AiJobSnapshot.fromJson(Map<String, dynamic> j) => AiJobSnapshot(
         id: j['id'] as String,
         done: j['done'] as bool? ?? false,
@@ -76,6 +85,8 @@ class AiJobSnapshot {
             AiJobItem.fromJson(r as Map<String, dynamic>)
         ],
         error: j['error'] as String?,
+        remaining: (j['remaining'] as num?)?.toInt(),
+        limitReached: j['limitReached'] as bool? ?? false,
       );
 }
 
@@ -99,12 +110,16 @@ class ApiClient {
   }
 
   /// Starts an AI job. [fresh] skips the server cache ("اقتراحات تانية").
+  /// [exclude]: dish names already on screen ("اقتراحات أكتر").
+  /// Throws [AiLimitException] when this phone used today's AI requests.
   Future<AiJobSnapshot> startAiJob({
     required Set<String> ingredients,
     required Mood mood,
     required Meal meal,
     bool fresh = false,
+    List<String> exclude = const [],
   }) async {
+    final device = await deviceId();
     final http.Response res;
     try {
       res = await _client
@@ -113,16 +128,27 @@ class ApiClient {
             headers: {
               'Accept': 'application/json',
               'Content-Type': 'application/json; charset=utf-8',
+              // Counts this phone's daily AI requests on the server.
+              'X-Device-Id': device,
             },
             body: jsonEncode({
               'ingredients': ingredients.toList(),
               'mood': mood.name.toUpperCase(),
               'meal': meal.name.toUpperCase(),
+              if (exclude.isNotEmpty) 'exclude': exclude.take(60).toList(),
             }),
           )
           .timeout(const Duration(seconds: 15));
     } catch (_) {
       throw ApiException('مش قادرين نوصل للسيرفر');
+    }
+    if (res.statusCode == 429) {
+      String message = 'خلصت اقتراحات الذكاء الاصطناعي بتاعة النهارده، ارجع بكرة ✨';
+      try {
+        final detail = (jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>)['detail'];
+        if (detail is String && detail.isNotEmpty) message = detail;
+      } catch (_) {}
+      throw AiLimitException(message);
     }
     return AiJobSnapshot.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
   }
@@ -182,6 +208,77 @@ class ApiClient {
     return jsonDecode(body);
   }
 
+  // ---- account: mobile-number login and "أكلاتي" ----
+
+  Map<String, String> _auth(String token) => {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=utf-8',
+        'Authorization': 'Bearer $token',
+      };
+
+  Future<http.Response> _send(Future<http.Response> request) async {
+    try {
+      return await request.timeout(const Duration(seconds: 10));
+    } catch (_) {
+      throw ApiException('مش قادرين نوصل للسيرفر، اتأكد من النت');
+    }
+  }
+
+  /// 401 means the login is gone (logged out elsewhere, account deleted).
+  dynamic _accountJson(http.Response res) {
+    if (res.statusCode == 401) throw const UnauthorizedApiException();
+    return _jsonOrThrow(res);
+  }
+
+  Future<LoginResult> login({required String phone, String? name}) async {
+    final res = await _send(_client.post(
+      Uri.parse('$baseUrl/api/v1/auth/login'),
+      headers: {'Accept': 'application/json', 'Content-Type': 'application/json; charset=utf-8'},
+      body: jsonEncode({'phone': phone, if (name != null && name.trim().isNotEmpty) 'name': name.trim()}),
+    ));
+    return LoginResult.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<void> logout(String token) async {
+    try {
+      await _client
+          .post(Uri.parse('$baseUrl/api/v1/auth/logout'), headers: _auth(token))
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // Logging out locally is enough.
+    }
+  }
+
+  Future<void> deleteAccount(String token) async {
+    final res = await _send(_client.delete(Uri.parse('$baseUrl/api/v1/me'), headers: _auth(token)));
+    if (res.statusCode == 401) return; // already gone
+    if (res.statusCode != 204) _jsonOrThrow(res);
+  }
+
+  /// Dishes cooked in the last two weeks, newest first.
+  Future<List<CookedItem>> fetchCooked(String token) async {
+    final res = await _send(_client.get(Uri.parse('$baseUrl/api/v1/me/cooked'), headers: _auth(token)));
+    final items = (_accountJson(res) as Map<String, dynamic>)['items'] as List? ?? const [];
+    return [for (final j in items) CookedItem.fromJson(j as Map<String, dynamic>)];
+  }
+
+  /// Saves a dish the user finished cooking. The recipe copy is sent for AI
+  /// dishes, in case the server never saved that one.
+  Future<CookedItem> recordCooked(String token, Dish dish) async {
+    final res = await _send(_client.post(
+      Uri.parse('$baseUrl/api/v1/me/cooked'),
+      headers: _auth(token),
+      body: jsonEncode({'dishId': dish.id, if (dish.id.startsWith('ai-')) 'dish': dish.toJson()}),
+    ));
+    return CookedItem.fromJson(_accountJson(res) as Map<String, dynamic>);
+  }
+
+  Future<void> deleteCooked(String token, int id) async {
+    final res = await _send(_client.delete(Uri.parse('$baseUrl/api/v1/me/cooked/$id'), headers: _auth(token)));
+    if (res.statusCode == 204 || res.statusCode == 404) return;
+    _accountJson(res);
+  }
+
   /// Egyptian voice (mp3) for one cook-mode step, or null when the server has
   /// no voice right now (the app then uses the phone's own voice).
   Future<Uint8List?> fetchStepAudio(String dishId, int index) =>
@@ -214,6 +311,73 @@ class ApiClient {
     // Decode as UTF-8 explicitly so Arabic text is never garbled.
     return jsonDecode(utf8.decode(res.bodyBytes)) as List<dynamic>;
   }
+}
+
+class LoginResult {
+  const LoginResult({required this.token, required this.phone, this.name});
+
+  final String token;
+  final String phone;
+  final String? name;
+
+  factory LoginResult.fromJson(Map<String, dynamic> j) {
+    final user = j['user'] as Map<String, dynamic>? ?? const {};
+    return LoginResult(
+      token: j['token'] as String,
+      phone: user['phone'] as String? ?? '',
+      name: user['name'] as String?,
+    );
+  }
+}
+
+/// One dish in "أكلاتي".
+class CookedItem {
+  const CookedItem({
+    required this.id,
+    required this.dishId,
+    required this.dishName,
+    required this.cookedAt,
+    this.dish,
+  });
+
+  final int id;
+  final String dishId;
+  final String dishName;
+
+  /// Local time on the phone.
+  final DateTime cookedAt;
+
+  /// Copy of the recipe when it was cooked (opens even if the dish was removed).
+  final Dish? dish;
+
+  factory CookedItem.fromJson(Map<String, dynamic> j) {
+    Dish? dish;
+    final raw = j['dish'];
+    if (raw is Map<String, dynamic>) {
+      try {
+        dish = Dish.fromJson(raw);
+      } catch (_) {}
+    }
+    return CookedItem(
+      id: (j['id'] as num).toInt(),
+      dishId: j['dishId'] as String,
+      dishName: j['dishName'] as String? ?? dish?.name ?? '',
+      cookedAt: DateTime.parse(j['cookedAt'] as String).toLocal(),
+      dish: dish,
+    );
+  }
+}
+
+class UnauthorizedApiException implements Exception {
+  const UnauthorizedApiException();
+
+  @override
+  String toString() => 'سجّل دخولك تاني';
+}
+
+/// This phone used today's AI requests (HTTP 429).
+class AiLimitException extends ApiException {
+  AiLimitException(super.message);
 }
 
 class ApiException implements Exception {

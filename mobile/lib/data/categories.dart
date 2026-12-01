@@ -3,14 +3,15 @@ import 'package:flutter/material.dart';
 /// The ingredient groups on the Home screen ("أقسام المكونات").
 /// The backend sends each ingredient's group (`category`); the map at the
 /// bottom is only the offline fallback.
-enum IngredientCategory { vegetables, protein, dairy, starches, legumes, spices }
+/// In the order shown on Home: بروتين، نشويات، بقوليات، فاكهة وخضار، ألبان وجبن، توابل وصلصات.
+enum IngredientCategory { protein, starches, legumes, vegetables, dairy, spices }
 
 extension IngredientCategoryInfo on IngredientCategory {
   /// Short name for the tile.
   String get label => switch (this) {
-        IngredientCategory.vegetables => 'خضار وفاكهة',
+        IngredientCategory.vegetables => 'فاكهة وخضار',
         IngredientCategory.protein => 'بروتين',
-        IngredientCategory.dairy => 'ألبان وأجبان',
+        IngredientCategory.dairy => 'ألبان وجبن',
         IngredientCategory.starches => 'نشويات',
         IngredientCategory.legumes => 'بقوليات',
         IngredientCategory.spices => 'توابل وصلصات',
@@ -18,7 +19,7 @@ extension IngredientCategoryInfo on IngredientCategory {
 
   /// Full name for the sheet title.
   String get title => switch (this) {
-        IngredientCategory.vegetables => 'خضروات وفواكه',
+        IngredientCategory.vegetables => 'فواكه وخضروات',
         IngredientCategory.protein => 'بروتينات',
         IngredientCategory.dairy => 'ألبان وأجبان',
         IngredientCategory.starches => 'نشويات ومخبوزات',

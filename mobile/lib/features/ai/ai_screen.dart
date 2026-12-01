@@ -80,7 +80,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     icon: Icons.refresh_rounded,
                     tooltip: 'اقتراحات تانية',
                     size: 56,
-                    onTap: ai.status == AiStatus.loading
+                    // Disabled when today's AI limit is used up (it would replace the
+                    // dishes on screen with an error).
+                    onTap: ai.status == AiStatus.loading || ai.loadingMore || ai.limitReached
                         ? null
                         : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
                   ),
@@ -94,9 +96,20 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                         separatorBuilder: (_, __) => const SizedBox(height: 14),
                         itemBuilder: (context, i) {
                           if (i == ai.results.length) {
-                            return ai.status == AiStatus.loading && ai.pending > 0
-                                ? const _StillThinking()
-                                : const _Disclaimer();
+                            if (ai.status == AiStatus.loading && ai.pending > 0) {
+                              return const _StillThinking();
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (ai.status == AiStatus.done)
+                                  _LoadMore(
+                                    state: ai,
+                                    onTap: () => ref.read(aiProvider.notifier).loadMore(),
+                                  ),
+                                const _Disclaimer(),
+                              ],
+                            );
                           }
                           final r = ai.results[i];
                           return _AiDishCard(
@@ -111,7 +124,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     : switch (ai.status) {
                         AiStatus.error => _ErrorView(
                             message: ai.error ?? 'حصلت مشكلة',
-                            onRetry: () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
+                            onRetry: ai.limitReached
+                                ? null
+                                : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
                           ),
                         _ => const _Thinking(),
                       },
@@ -174,8 +189,10 @@ class _Thinking extends StatelessWidget {
 class _ErrorView extends StatelessWidget {
   const _ErrorView({required this.message, required this.onRetry});
 
+  /// Null: no retry (today's AI limit is used up).
+
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -189,7 +206,8 @@ class _ErrorView extends StatelessWidget {
           Text(message,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 17, height: 1.5, color: p.text)),
-          const SizedBox(height: 18),
+          if (onRetry != null) const SizedBox(height: 18),
+          if (onRetry != null)
           OutlinedButton.icon(
             onPressed: onRetry,
             icon: const Icon(Icons.refresh_rounded),
@@ -311,9 +329,89 @@ class _AiDishCard extends StatelessWidget {
   }
 }
 
+/// "اقتراحات أكتر": adds new dishes under the list. Shows today's remaining
+/// AI requests, and turns into a note when they are used up.
+class _LoadMore extends StatelessWidget {
+  const _LoadMore({required this.state, required this.onTap});
+
+  final AiState state;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    if (state.loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.only(bottom: 10),
+        child: _StillThinking(text: 'بندوّر على أكلات تانية… هتنزل تحت أول ما توصل'),
+      );
+    }
+    final remaining = state.remaining;
+    final note = state.moreMessage ??
+        (state.limitReached
+            ? 'خلصت اقتراحات الذكاء الاصطناعي بتاعة النهارده، ارجع بكرة ✨'
+            : remaining == null
+                ? null
+                : 'باقيلك ${arNum(remaining)} ${remaining == 1 ? 'طلب' : remaining == 2 ? 'طلبين' : 'طلبات'} النهارده');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!state.limitReached)
+            Semantics(
+              button: true,
+              label: 'اقتراحات أكتر بالذكاء الاصطناعي',
+              excludeSemantics: true,
+              child: Material(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(28),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(28),
+                  onTap: onTap,
+                  child: Container(
+                    height: 54,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: AppColors.green.withValues(alpha: 0.55), width: 1.4),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.auto_awesome, size: 20, color: p.limeText),
+                        const SizedBox(width: 8),
+                        Text('اقتراحات أكتر',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                note,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: state.limitReached ? p.coralText : p.muted,
+                  fontWeight: state.limitReached ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Shown under the first dishes while slower providers are still working.
 class _StillThinking extends StatelessWidget {
-  const _StillThinking();
+  const _StillThinking({this.text = 'لسه بنجهّز اقتراحات تانية… هتظهر هنا أول ما توصل'});
+
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -335,7 +433,7 @@ class _StillThinking extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'لسه بنجهّز اقتراحات تانية… هتظهر هنا أول ما توصل',
+              text,
               style: TextStyle(fontSize: 14, height: 1.4, color: p.muted),
             ),
           ),

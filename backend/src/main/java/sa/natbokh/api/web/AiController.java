@@ -1,18 +1,23 @@
 package sa.natbokh.api.web;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import sa.natbokh.api.ai.AiDishService;
+import sa.natbokh.api.ai.AiJob;
+import sa.natbokh.api.ai.AiQuotaService;
 import sa.natbokh.api.ai.AiSuggestionService;
 import sa.natbokh.api.web.dto.AiDtos.FeedbackRequest;
+import sa.natbokh.api.web.dto.AiJobRequest;
 import sa.natbokh.api.web.dto.AiDtos.FeedbackResult;
 import sa.natbokh.api.web.dto.Dtos.SuggestionDto;
 import sa.natbokh.api.web.dto.Dtos.SuggestionRequest;
@@ -33,10 +38,12 @@ public class AiController {
 
     private final AiSuggestionService ai;
     private final AiDishService dishes;
+    private final AiQuotaService quota;
 
-    public AiController(AiSuggestionService ai, AiDishService dishes) {
+    public AiController(AiSuggestionService ai, AiDishService dishes, AiQuotaService quota) {
         this.ai = ai;
         this.dishes = dishes;
+        this.quota = quota;
     }
 
     /** {"available": true} — which services/models we use stays private (see /api/v1/admin/ai/status). */
@@ -47,19 +54,25 @@ public class AiController {
 
     /**
      * Sends the request to every provider that still has free quota, in parallel.
-     * Body: {"ingredients": ["فراخ","رز","طماطم"], "mood": "FAMILY", "meal": "LUNCH"}
+     * Body: {"ingredients": ["فراخ","رز","طماطم"], "mood": "FAMILY", "meal": "LUNCH",
+     *        "exclude": ["كشري"]}   (exclude = dishes already shown, for "اقتراحات أكتر")
+     * Header X-Device-Id: the phone's id, for its daily AI limit (429 when used up).
      */
     @PostMapping("/jobs")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public AiSuggestionService.PublicJob start(@Valid @RequestBody SuggestionRequest request,
-                                               @RequestParam(defaultValue = "false") boolean fresh) {
-        return AiSuggestionService.toPublic(ai.start(request, fresh).snapshot());
+    public AiSuggestionService.PublicJob start(@Valid @RequestBody AiJobRequest request,
+                                               @RequestParam(defaultValue = "false") boolean fresh,
+                                               @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                               HttpServletRequest http) {
+        AiJob job = ai.start(request.toSuggestionRequest(), fresh, request.excludeOrEmpty(),
+                quota.gate(deviceId, http.getRemoteAddr()));
+        return ai.publicJob(job.id());
     }
 
-    /** {id, done, pending: 1, results: [{source: "ai"|"saved"|"trusted", suggestion}], error} */
+    /** {id, done, pending, results: [{source: "ai"|"saved"|"trusted", suggestion}], error, remaining, limitReached} */
     @GetMapping("/jobs/{id}")
     public AiSuggestionService.PublicJob job(@PathVariable String id) {
-        return AiSuggestionService.toPublic(ai.job(id));
+        return ai.publicJob(id);
     }
 
     /** One-shot version: waits for every provider, then returns all dishes. */

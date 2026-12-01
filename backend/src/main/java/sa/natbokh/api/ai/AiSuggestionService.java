@@ -52,15 +52,6 @@ public class AiSuggestionService {
 
     private static final Duration JOB_TTL = Duration.ofMinutes(15);
 
-    private static final Map<Meal, String> MEAL_AR = Map.of(
-            Meal.BREAKFAST, "فطار", Meal.LUNCH, "غدا", Meal.DINNER, "عشا");
-    private static final Map<Mood, String> MOOD_AR = Map.of(
-            Mood.FAST, "سريع (أقل من ٣٠ دقيقة)",
-            Mood.LIGHT, "خفيف",
-            Mood.FAMILY, "يكفي العيلة كلها",
-            Mood.HEALTHY, "صحي وقليل الدهون");
-
-
     static final String SAVED_ID = "saved";
     static final String TRUSTED_LABEL = "مجرَّبة";
     static final String SAVED_LABEL = "محفوظة";
@@ -161,24 +152,74 @@ public class AiSuggestionService {
     }
 
     /**
+     * The caller's daily AI allowance. {@link #consume()} is only called when an AI
+     * service is really asked; saved and cached answers are free.
+     */
+    public interface QuotaGate {
+        /** Takes one request; returns how many are left today, or throws {@link AiQuotaExceededException}. */
+        int consume();
+
+        /** Gives the request back (no AI service could take it). */
+        void refund();
+
+        /** Left today, without taking one. */
+        int remaining();
+
+        QuotaGate NONE = new QuotaGate() {
+            public int consume() {
+                return Integer.MAX_VALUE;
+            }
+
+            public void refund() {
+            }
+
+            public int remaining() {
+                return Integer.MAX_VALUE;
+            }
+        };
+    }
+
+    /** Daily allowance shown with a job: left today, and whether this answer hit the limit. */
+    record JobQuota(Integer remaining, boolean limitReached) {
+    }
+
+    private final Map<String, JobQuota> jobQuota = new ConcurrentHashMap<>();
+
+    /**
      * Starts a job: every provider with free quota gets the request in parallel.
      *
      * @param fresh true to ignore the cache ("اقتراحات تانية")
      */
     public AiJob start(SuggestionRequest request, boolean fresh) {
+        return start(request, fresh, List.of(), QuotaGate.NONE);
+    }
+
+    /**
+     * @param exclude dish names the user already sees ("اقتراحات أكتر"): asked to avoid
+     *                and filtered out of the answer
+     * @param quota   the caller's daily AI allowance
+     */
+    public AiJob start(SuggestionRequest request, boolean fresh, List<String> exclude, QuotaGate quota) {
         purgeOldJobs();
         Set<String> have = new TreeSet<>(request.ingredients());
         String key = String.join(",", have) + "|" + request.meal() + "|" + request.mood();
+        Set<String> excluded = new java.util.HashSet<>();
+        exclude.forEach(n -> excluded.add(AiJob.normalize(n)));
+        boolean more = !excluded.isEmpty();
+        if (more) {
+            fresh = true; // "اقتراحات أكتر" always asks for new dishes
+        }
 
         Cached hit = cache.get(key);
         if (!fresh && hit != null && hit.at().plus(cacheTtl).isAfter(Instant.now())) {
             AiJob job = AiJob.fromCache(UUID.randomUUID().toString(), hit.value());
             jobs.put(job.id(), job);
+            remember(job, quota.remaining(), false);
             return job;
         }
 
         AiMapperContext ctx = new AiMapperContext(new AiDishMapper(catalog.listIngredients()),
-                catalog.listDishes().stream().map(DishDto::name).toList());
+                catalogByName(catalog.listDishes()));
 
         // No ingredients picked ("اقترح عليّا على طول"): popular dishes for the meal and mood.
         boolean open = isOpen(have, ctx.mapper().staples());
@@ -187,10 +228,14 @@ public class AiSuggestionService {
         List<AiJob.Item> saved = fresh ? List.of()
                 : open ? savedForOpen(request.meal(), request.mood())
                 : savedMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood());
+        saved = saved.stream()
+                .filter(i -> !excluded.contains(AiJob.normalize(i.suggestion().dish().name())))
+                .toList();
         if (saved.size() >= count) {
             AiJob job = new AiJob(UUID.randomUUID().toString(), List.of());
             job.addSaved(saved);
             jobs.put(job.id(), job);
+            remember(job, quota.remaining(), false);
             log.info("AI request [{}] answered from {} saved dishes, no AI call", key, saved.size());
             return job;
         }
@@ -206,8 +251,29 @@ public class AiSuggestionService {
             throw new AiUnavailableException(BUSY_MESSAGE);
         }
 
-        // Ask for dishes we don't already show: catalog + the saved ones above.
-        List<String> avoid = new ArrayList<>(ctx.existing());
+        // 3) The phone's daily allowance: only now, because an AI service will really be asked.
+        Integer remaining = null;
+        if (!chosen.isEmpty()) {
+            try {
+                remaining = quota.consume();
+            } catch (AiQuotaExceededException e) {
+                chosen.forEach(ProviderSlot::release);
+                if (saved.isEmpty()) {
+                    throw e;
+                }
+                // Over the limit, but saved dishes fit: show those.
+                AiJob job = new AiJob(UUID.randomUUID().toString(), List.of());
+                job.addSaved(saved);
+                jobs.put(job.id(), job);
+                remember(job, 0, true);
+                return job;
+            }
+        }
+
+        // Only avoid what this answer already shows. The catalog is NOT excluded any more:
+        // telling the model to skip ملوخية or محشي pushed it to strange dishes. A suggestion
+        // that is already in the catalog is answered with our own recipe instead (see run()).
+        List<String> avoid = new ArrayList<>(exclude);
         saved.forEach(i -> avoid.add(i.suggestion().dish().name()));
         String prompt = open
                 ? openPrompt(ctx.mapper().staples(), request.meal(), request.mood(), avoid)
@@ -218,23 +284,72 @@ public class AiSuggestionService {
         AiJob job = new AiJob(UUID.randomUUID().toString(), chosen.stream().map(ProviderSlot::provider).toList());
         job.addSaved(saved);
         job.onDone(snap -> {
-            if (!snap.results().isEmpty()) {
+            // "اقتراحات أكتر" answers are extras, not the answer for this request.
+            if (!snap.results().isEmpty() && !more) {
                 cache.put(key, new Cached(Instant.now(), snap));
             }
         });
         jobs.put(job.id(), job);
+        remember(job, remaining, false);
 
         for (ProviderSlot slot : chosen) {
-            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key, open));
+            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key, open, excluded));
         }
         return job;
     }
 
-    private record AiMapperContext(AiDishMapper mapper, List<String> existing) {
+    private void remember(AiJob job, Integer remaining, boolean limitReached) {
+        Integer shown = remaining == null || remaining == Integer.MAX_VALUE ? null : remaining;
+        jobQuota.put(job.id(), new JobQuota(shown, limitReached));
+    }
+
+    /** What the app sees for a job, with today's AI allowance. */
+    public PublicJob publicJob(String id) {
+        AiJob.Snapshot s = job(id);
+        JobQuota q = jobQuota.getOrDefault(id, new JobQuota(null, false));
+        return toPublic(s, q.remaining(), q.limitReached());
+    }
+
+    private record AiMapperContext(AiDishMapper mapper, Map<String, DishDto> catalogByName) {
+    }
+
+    static Map<String, DishDto> catalogByName(List<DishDto> dishes) {
+        Map<String, DishDto> byName = new java.util.HashMap<>();
+        for (DishDto d : dishes) {
+            byName.putIfAbsent(AiJob.normalize(d.name()), d);
+        }
+        return byName;
+    }
+
+    /**
+     * Dishes we already have in the catalog come back as our own recipe (curated, with
+     * photos); only new dishes are saved as AI dishes.
+     */
+    private List<SuggestionDto> useCatalogOrSave(AiProvider p, List<SuggestionDto> mapped, AiMapperContext ctx,
+                                                 Set<String> have, Set<String> staples) {
+        List<SuggestionDto> out = new ArrayList<>();
+        List<SuggestionDto> fresh = new ArrayList<>();
+        List<Integer> freshAt = new ArrayList<>();
+        for (SuggestionDto s : mapped) {
+            DishDto ours = ctx.catalogByName().get(AiJob.normalize(s.dish().name()));
+            if (ours != null) {
+                out.add(rematch(ours, have, staples));
+            } else {
+                freshAt.add(out.size());
+                out.add(null);
+                fresh.add(s);
+            }
+        }
+        List<SuggestionDto> saved = persist(p, fresh, have, staples);
+        // persist() may drop rejected dishes: fill the slots in order, then remove empty ones.
+        for (int i = 0; i < freshAt.size(); i++) {
+            out.set(freshAt.get(i), i < saved.size() ? saved.get(i) : null);
+        }
+        return out.stream().filter(java.util.Objects::nonNull).toList();
     }
 
     private void run(ProviderSlot slot, AiJob job, AiMapperContext ctx, String prompt, Set<String> have,
-                     SuggestionRequest request, String seed, String key, boolean open) {
+                     SuggestionRequest request, String seed, String key, boolean open, Set<String> excluded) {
         AiProvider p = slot.provider();
         long started = System.currentTimeMillis();
         try {
@@ -247,7 +362,9 @@ public class AiSuggestionService {
             Set<String> staples = ctx.mapper().staples();
             Set<String> spices = ctx.mapper().spices();
             int required = SuggestionRanker.requiredMain(have, staples, spices, MIN_MAIN_AI);
-            List<SuggestionDto> list = persist(p, mapped, have, staples).stream()
+            List<SuggestionDto> list = useCatalogOrSave(p, mapped, ctx, have, staples).stream()
+                    // Already on the user's screen ("اقتراحات أكتر").
+                    .filter(s -> !excluded.contains(AiJob.normalize(s.dish().name())))
                     // Open mode: the user picked nothing, so everything is "missing" by design.
                     .filter(s -> open || s.missing().size() <= 3)
                     // The model sometimes suggests dishes that ignore what the user has.
@@ -255,6 +372,9 @@ public class AiSuggestionService {
                     .sorted(Comparator
                             .comparing((SuggestionDto s) -> coverage(s, have, staples, spices).score(),
                                     Comparator.reverseOrder())
+                            // Real, well-known dishes of this meal first, unusual ones last.
+                            .thenComparingInt(s -> cuisine.famousRank(s.dish().name(), request.meal()))
+                            .thenComparing(s -> !fitsMood(s.dish(), request.mood()))
                             .thenComparingInt(s -> s.missing().size()))
                     .limit(count)
                     .toList();
@@ -286,7 +406,12 @@ public class AiSuggestionService {
     public record PublicItem(String source, SuggestionDto suggestion) {
     }
 
-    public record PublicJob(String id, boolean done, int pending, List<PublicItem> results, String error) {
+    /**
+     * @param remaining    AI requests left today for this phone (null = not counted)
+     * @param limitReached this answer was cut short by the daily limit
+     */
+    public record PublicJob(String id, boolean done, int pending, List<PublicItem> results, String error,
+                            Integer remaining, boolean limitReached) {
     }
 
     /**
@@ -295,6 +420,10 @@ public class AiSuggestionService {
      * only when everything finished without a single dish.
      */
     public static PublicJob toPublic(AiJob.Snapshot s) {
+        return toPublic(s, null, false);
+    }
+
+    public static PublicJob toPublic(AiJob.Snapshot s, Integer remaining, boolean limitReached) {
         int pending = (int) s.providers().stream().filter(p -> p.status() == AiJob.Status.PENDING).count();
         List<PublicItem> items = s.results().stream()
                 .map(i -> new PublicItem(
@@ -307,7 +436,7 @@ public class AiSuggestionService {
                     .allMatch(p -> p.message() == null || !p.message().contains("مفيش اقتراحات"));
             error = allBusy ? BUSY_MESSAGE : NOTHING_FOUND;
         }
-        return new PublicJob(s.id(), s.done(), pending, items, error);
+        return new PublicJob(s.id(), s.done(), pending, items, error, remaining, limitReached);
     }
 
     /** Public status: only whether AI suggestions work right now. */
@@ -353,6 +482,27 @@ public class AiSuggestionService {
         return out;
     }
 
+    /**
+     * Saved AI dishes shown again without asking the AI: ones users cooked and liked
+     * (TRUSTED), or famous dishes of this meal. Unusual names saved earlier are not
+     * reused, so they stop coming back.
+     */
+    private boolean reusable(AiDishStore.StoredDish d, Meal meal) {
+        return d.status() == AiDishStatus.TRUSTED || cuisine.famousRank(d.dish().name(), meal) == 0;
+    }
+
+    /** Fast mood: 30 minutes or less (a little slack). Family: serves 4+. */
+    static boolean fitsMood(DishDto dish, Mood mood) {
+        if (mood == null) {
+            return true;
+        }
+        return switch (mood) {
+            case FAST -> dish.minutes() <= 35;
+            case FAMILY -> dish.baseServings() >= 4;
+            default -> true;
+        };
+    }
+
     /** True when the user picked no real ingredient (only basics or nothing). */
     static boolean isOpen(Set<String> have, Set<String> staples) {
         return have.stream().allMatch(staples::contains);
@@ -365,7 +515,8 @@ public class AiSuggestionService {
     private List<AiJob.Item> savedForOpen(Meal meal, Mood mood) {
         List<AiDishStore.StoredDish> stored;
         try {
-            stored = new ArrayList<>(store.findReusable(meal, cuisine.name(), 300));
+            stored = new ArrayList<>(store.findReusable(meal, cuisine.name(), 300).stream()
+                    .filter(d -> reusable(d, meal)).toList());
         } catch (RuntimeException e) {
             log.warn("Could not read saved AI dishes: {}", e.toString());
             return List.of();
@@ -374,6 +525,7 @@ public class AiSuggestionService {
         stored.sort(Comparator
                 .comparing((AiDishStore.StoredDish d) -> !(mood != null && d.dish().moods() != null
                         && d.dish().moods().contains(mood)))
+                .thenComparingInt(d -> cuisine.famousRank(d.dish().name(), meal))
                 .thenComparing(d -> d.status() != AiDishStatus.TRUSTED));
         return stored.stream()
                 .limit(count)
@@ -394,6 +546,7 @@ public class AiSuggestionService {
             log.warn("Could not read saved AI dishes: {}", e.toString());
             return List.of();
         }
+        stored = stored.stream().filter(d -> reusable(d, meal)).toList();
         Map<String, AiDishStore.StoredDish> byId = new LinkedHashMap<>();
         stored.forEach(d -> byId.put(d.id(), d));
         List<SuggestionRanker.Candidate> candidates = stored.stream()
@@ -434,19 +587,32 @@ public class AiSuggestionService {
     private void purgeOldJobs() {
         Instant cutoff = Instant.now().minus(JOB_TTL);
         jobs.values().removeIf(j -> j.createdAt().isBefore(cutoff));
+        jobQuota.keySet().retainAll(jobs.keySet());
+    }
+
+    /** Meal and mood come first, as instructions (not just labels). */
+    private void appendMealAndMood(StringBuilder p, Meal meal, Mood mood) {
+        if (meal != null) {
+            p.append(cuisine.mealGuide(meal)).append("\n");
+        }
+        if (mood != null) {
+            p.append(Cuisine.moodGuide(mood)).append("\n");
+        }
+        if (meal != null || mood != null) {
+            p.append("كل الأكلات لازم تناسب ")
+                    .append(meal != null ? "الوجبة" : "")
+                    .append(meal != null && mood != null ? " و" : "")
+                    .append(mood != null ? "المود" : "")
+                    .append(" دول.\n");
+        }
     }
 
     String userPrompt(Set<String> have, Set<String> staples, Set<String> spices, Meal meal, Mood mood,
                       List<String> existing) {
         StringBuilder p = new StringBuilder();
+        appendMealAndMood(p, meal, mood);
         p.append("المكونات اللي عندي: ").append(String.join("، ", have)).append(".\n");
         p.append("الأساسيات موجودة دايمًا: ").append(String.join("، ", staples)).append(".\n");
-        if (meal != null) {
-            p.append("الوجبة: ").append(MEAL_AR.get(meal)).append(".\n");
-        }
-        if (mood != null) {
-            p.append("المود: ").append(MOOD_AR.get(mood)).append(".\n");
-        }
         p.append("اقترح ").append(count).append(" أكلات ").append(cuisine.adjective)
                 .append(" مختلفة عن بعض بالظبط.\n");
         p.append("كل أكلة لازم تعتمد أساسًا على المكونات اللي عندي، ومسموح بمكونين زيادة بالكتير.\n");
@@ -456,11 +622,13 @@ public class AiSuggestionService {
                     .append(". كل أكلة لازم تستخدم على الأقل اتنين منهم، ")
                     .append("ومتقترحش أكلة بتعتمد على مكون مش في القايمة.\n");
         }
+        p.append("اختار من الأكلات ").append(cuisine.adjective).append(" المشهورة دي الأول لو مكوناتها مناسبة: ")
+                .append(String.join("، ", cuisine.famousFor(meal))).append(".\n");
         p.append("رتّب الأكلات من الأنسب للأقل: الأولى هي الأكلة ").append(cuisine.adjective)
                 .append(" المشهورة اللي بتستخدم أكبر عدد من المكونات دي ")
                 .append("(مثلًا: مكرونة + عدس + طماطم ← كشري، مكرونة + طماطم ← مكرونة بالصلصة).\n");
         if (!existing.isEmpty()) {
-            p.append("متقترحش الأكلات دي لأنها موجودة عندنا بالفعل: ")
+            p.append("متقترحش الأكلات دي لأنها ظاهرة للمستخدم بالفعل: ")
                     .append(String.join("، ", existing))
                     .append(".\n");
         }
@@ -472,20 +640,20 @@ public class AiSuggestionService {
     /** "اقترح عليّا على طول": no ingredients, just the meal and the mood. */
     String openPrompt(Set<String> staples, Meal meal, Mood mood, List<String> existing) {
         StringBuilder p = new StringBuilder();
+        appendMealAndMood(p, meal, mood);
         p.append("معنديش مكونات معينة، اقترح عليّا انت.\n");
-        if (meal != null) {
-            p.append("الوجبة: ").append(MEAL_AR.get(meal)).append(".\n");
-        }
-        if (mood != null) {
-            p.append("المود: ").append(MOOD_AR.get(mood)).append(".\n");
-        }
         p.append("اقترح ").append(count).append(" أكلات ").append(cuisine.adjective)
                 .append(" مشهورة ومحبوبة، مختلفة عن بعض بالظبط، ومكوناتها سهل تتلاقي في أي سوبر ماركت.\n");
-        p.append("نوّع بينهم (مثلًا: أكلة فيها لحمة أو فراخ، أكلة نباتية، أكلة نشويات)، ")
+        p.append("اختارهم من القايمة دي: ").append(String.join("، ", cuisine.famousFor(meal)))
+                .append(". ولو حبيت تقترح أكلة من برّه القايمة، لازم تكون أكلة بيت ").append(cuisine.adjective)
+                .append(" معروفة لأي حد في ").append(cuisine.country).append(".\n");
+        p.append(meal == null || meal == Meal.LUNCH
+                        ? "نوّع بينهم (مثلًا: أكلة فيها لحمة أو فراخ، أكلة نباتية، أكلة بالرز أو المكرونة)، "
+                        : "نوّع بينهم (مثلًا: فول، بيض، جبن، حاجة سخنة وحاجة ساقعة)، ")
                 .append("ورتّبهم من الأنسب للوجبة والمود للأقل.\n");
         p.append("الأساسيات موجودة دايمًا: ").append(String.join("، ", staples)).append(".\n");
         if (!existing.isEmpty()) {
-            p.append("متقترحش الأكلات دي لأنها موجودة عندنا بالفعل: ")
+            p.append("متقترحش الأكلات دي لأنها ظاهرة للمستخدم بالفعل: ")
                     .append(String.join("، ", existing))
                     .append(".\n");
         }

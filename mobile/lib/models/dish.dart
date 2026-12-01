@@ -86,6 +86,8 @@ class RecipeIngredient {
         (j['qty'] as num).toDouble(),
         j['unit'] as String,
       );
+
+  Map<String, dynamic> toJson() => {'name': name, 'qty': qty, 'unit': unit};
 }
 
 class CookStep {
@@ -104,6 +106,8 @@ class CookStep {
         seconds: (j['seconds'] as num?)?.toInt() ?? 0,
         uses: [for (final u in (j['uses'] as List? ?? const [])) u as String],
       );
+
+  Map<String, dynamic> toJson() => {'text': text, 'seconds': seconds, 'uses': uses};
 }
 
 /// An ingredient as the API describes it (chips + staples).
@@ -208,4 +212,28 @@ class Dish {
             CookStep.fromJson(s as Map<String, dynamic>),
         ],
       );
+
+  /// Same shape as the API (used to save an AI dish in "أكلاتي").
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'subtitle': subtitle,
+        'minutes': minutes,
+        'level': level,
+        'baseServings': baseServings,
+        'moods': [for (final m in moods) m.name.toUpperCase()],
+        'meals': [for (final m in meals) m.name.toUpperCase()],
+        'cardColor': _hex(cardColor),
+        'baseColor': _hex(baseColor),
+        'toppingColor': _hex(toppingColor),
+        'cardImage': cardImage,
+        'heroImage': heroImage,
+        'ingredients': [for (final i in ingredients) i.toJson()],
+        'steps': [for (final s in steps) s.toJson()],
+        'active': true,
+      };
 }
+
+/// Color(0xFFFF7A59) -> "#FF7A59"
+String _hex(Color c) =>
+    '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';

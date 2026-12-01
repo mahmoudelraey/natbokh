@@ -68,12 +68,13 @@ export type DishRequest = Omit<Dish, 'subtitle' | 'cardImage' | 'heroImage'> & {
 /** Ingredient group on the app's Home screen ("أقسام المكونات"). */
 export type IngredientCategory = 'VEGETABLES' | 'PROTEIN' | 'DAIRY' | 'STARCHES' | 'LEGUMES' | 'SPICES';
 
+/** Same order and names as the app's Home screen. */
 export const CATEGORY_LABEL: Record<IngredientCategory, string> = {
-  VEGETABLES: 'خضروات وفواكه',
-  PROTEIN: 'بروتينات',
-  DAIRY: 'ألبان وأجبان',
-  STARCHES: 'نشويات ومخبوزات',
+  PROTEIN: 'بروتين',
+  STARCHES: 'نشويات',
   LEGUMES: 'بقوليات',
+  VEGETABLES: 'فاكهة وخضار',
+  DAIRY: 'ألبان وجبن',
   SPICES: 'توابل وصلصات',
 };
 

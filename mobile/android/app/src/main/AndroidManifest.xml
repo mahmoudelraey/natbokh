@@ -7,7 +7,7 @@
     <!-- usesCleartextTraffic: allows plain http:// (the server has no domain/HTTPS yet).
          Remove it once the API is on https://. -->
     <application
-        android:label="natbokh_eh"
+        android:label="نطبخ إيه؟"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">

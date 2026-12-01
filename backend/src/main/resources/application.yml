@@ -33,6 +33,11 @@ app:
     monthly-char-limit: ${TTS_MONTHLY_CHARS:450000}
     cache-dir: ${TTS_CACHE_DIR:./data/tts}
   ai:
+    # Daily AI requests per phone (saved/cached answers don't count) and per network address.
+    quota:
+      device-daily-limit: ${AI_DEVICE_DAILY_LIMIT:10}
+      ip-daily-limit: ${AI_IP_DAILY_LIMIT:40}
+      zone: ${AI_QUOTA_ZONE:Africa/Cairo}
     # "اقتراحات ذكية": every provider below that is configured and still has free
     # quota gets the request IN PARALLEL. The app shows each answer as it arrives.
     # A provider that answers 429 (free limit used up) is skipped until it resets.

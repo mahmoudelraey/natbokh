@@ -4,6 +4,8 @@ import '../data/catalog.dart';
 import '../data/categories.dart';
 import '../models/dish.dart';
 import '../services/api_client.dart';
+import '../utils/arabic.dart';
+import 'history_state.dart';
 import 'kitchen_state.dart';
 
 enum AiStatus { idle, loading, done, error }
@@ -24,6 +26,10 @@ class AiState {
     this.error,
     this.requestKey,
     this.open = false,
+    this.remaining,
+    this.limitReached = false,
+    this.loadingMore = false,
+    this.moreMessage,
   });
 
   /// `loading` can already have [results]: the fastest providers answered,
@@ -41,6 +47,41 @@ class AiState {
   /// "اقترح عليّا على طول": asked without ingredients, so every ingredient is
   /// something to buy, not something "missing".
   final bool open;
+
+  /// AI requests this phone has left today (null when the server doesn't say).
+  final int? remaining;
+
+  /// Today's AI requests are used up: no more "اقتراحات أكتر" until tomorrow.
+  final bool limitReached;
+
+  /// "اقتراحات أكتر" is working: new dishes are added under the current ones.
+  final bool loadingMore;
+
+  /// Why "اقتراحات أكتر" found nothing new (shown under the list).
+  final String? moreMessage;
+
+  AiState copyWith({
+    AiStatus? status,
+    List<AiResult>? results,
+    int? pending,
+    int? remaining,
+    bool? limitReached,
+    bool? loadingMore,
+    String? moreMessage,
+    bool clearMoreMessage = false,
+  }) =>
+      AiState(
+        status: status ?? this.status,
+        results: results ?? this.results,
+        pending: pending ?? this.pending,
+        error: error,
+        requestKey: requestKey,
+        open: open,
+        remaining: remaining ?? this.remaining,
+        limitReached: limitReached ?? this.limitReached,
+        loadingMore: loadingMore ?? this.loadingMore,
+        moreMessage: clearMoreMessage ? null : moreMessage ?? this.moreMessage,
+      );
 }
 
 /// Holds the last "اقتراحات ذكية" answer so the recipe and cook screens
@@ -74,7 +115,12 @@ class AiNotifier extends Notifier<AiState> {
     if (!force && state.requestKey == key && state.status == AiStatus.loading) return;
 
     final gen = ++_generation;
-    state = AiState(status: AiStatus.loading, requestKey: key, open: open);
+    state = AiState(
+        status: AiStatus.loading,
+        requestKey: key,
+        open: open,
+        remaining: state.remaining,
+        limitReached: state.limitReached);
     final api = ref.read(apiClientProvider);
     final started = DateTime.now();
 
@@ -102,9 +148,83 @@ class AiNotifier extends Notifier<AiState> {
       if (state.results.isNotEmpty) {
         _stopWaiting(key); // keep what we already have
       } else {
-        state = AiState(status: AiStatus.error, requestKey: key, error: e.toString(), open: open);
+        state = AiState(
+          status: AiStatus.error,
+          requestKey: key,
+          error: e.toString(),
+          open: open,
+          remaining: e is AiLimitException ? 0 : state.remaining,
+          limitReached: e is AiLimitException || state.limitReached,
+        );
       }
     }
+  }
+
+  /// "اقتراحات أكتر": asks the AI for different dishes and adds them under the
+  /// ones already shown (nothing on screen is replaced).
+  Future<void> loadMore() async {
+    if (state.loadingMore || state.status != AiStatus.done || state.limitReached) return;
+    final key = state.requestKey;
+    if (key == null) return;
+    final kitchen = ref.read(kitchenProvider);
+    final open = state.open;
+    final gen = _generation; // a new main request cancels this one
+    final shown = [for (final r in state.results) r.match.dish.name];
+    final before = state.results.length;
+    state = state.copyWith(loadingMore: true, clearMoreMessage: true);
+    final api = ref.read(apiClientProvider);
+    final started = DateTime.now();
+
+    try {
+      var snap = await api.startAiJob(
+        ingredients: open ? const <String>{} : kitchen.selected,
+        mood: kitchen.mood,
+        meal: kitchen.meal,
+        fresh: true,
+        exclude: shown,
+      );
+      while (true) {
+        if (gen != _generation || state.requestKey != key) return;
+        _appendMore(snap);
+        if (snap.done || DateTime.now().difference(started) > _giveUpAfter) break;
+        await Future<void>.delayed(_pollEvery);
+        if (gen != _generation || state.requestKey != key) return;
+        snap = await api.fetchAiJob(snap.id);
+      }
+      state = state.copyWith(
+        loadingMore: false,
+        moreMessage: state.results.length == before
+            ? (snap.limitReached
+                ? 'خلصت اقتراحات الذكاء الاصطناعي بتاعة النهارده، ارجع بكرة ✨'
+                : 'مالقيناش أكلات جديدة دلوقتي، جرّب كمان شوية')
+            : null,
+      );
+    } catch (e) {
+      if (gen != _generation || state.requestKey != key) return;
+      state = state.copyWith(
+        loadingMore: false,
+        moreMessage: e.toString(),
+        limitReached: e is AiLimitException ? true : null,
+        remaining: e is AiLimitException ? 0 : null,
+      );
+    }
+  }
+
+  /// Adds new dishes from a "اقتراحات أكتر" answer (skips any already shown).
+  void _appendMore(AiJobSnapshot snap) {
+    final seen = {for (final r in state.results) normalizeAr(r.match.dish.name)};
+    final added = <AiResult>[];
+    for (final item in snap.results) {
+      final name = normalizeAr(item.suggestion.dish.name);
+      if (seen.add(name)) {
+        added.add(AiResult(DishMatch(item.suggestion.dish, item.suggestion.missing), item.tag));
+      }
+    }
+    state = state.copyWith(
+      results: added.isEmpty ? null : [...state.results, ...added],
+      remaining: snap.remaining,
+      limitReached: snap.limitReached ? true : null,
+    );
   }
 
   void _apply(AiJobSnapshot snap, String key, bool open) {
@@ -124,12 +244,16 @@ class AiNotifier extends Notifier<AiState> {
     final indexed = [for (var i = 0; i < arrived.length; i++) (i: i, r: arrived[i], s: score(arrived[i]))]
       ..sort((a, b) => b.s != a.s ? b.s.compareTo(a.s) : a.i.compareTo(b.i));
     final results = [for (final e in indexed) e.r];
+    final remaining = snap.remaining ?? state.remaining;
+    final limitReached = snap.limitReached || (remaining != null && remaining <= 0);
     if (snap.done && results.isEmpty) {
       state = AiState(
         status: AiStatus.error,
         requestKey: key,
         error: snap.error ?? 'المساعد مالقاش اقتراحات مناسبة، جرّب تزوّد مكونات',
         open: open,
+        remaining: remaining,
+        limitReached: limitReached,
       );
       return;
     }
@@ -139,6 +263,8 @@ class AiNotifier extends Notifier<AiState> {
       results: results,
       pending: snap.pending,
       open: open,
+      remaining: remaining,
+      limitReached: limitReached,
     );
   }
 
@@ -150,15 +276,12 @@ class AiNotifier extends Notifier<AiState> {
         requestKey: key,
         error: timedOut ? 'المساعد اتأخر قوي، جرّب تاني بعد شوية' : 'حصلت مشكلة',
         open: state.open,
+        remaining: state.remaining,
+        limitReached: state.limitReached,
       );
       return;
     }
-    state = AiState(
-      status: AiStatus.done,
-      requestKey: key,
-      results: state.results,
-      open: state.open,
-    );
+    state = state.copyWith(status: AiStatus.done, pending: 0);
   }
 }
 
@@ -172,6 +295,10 @@ Dish? findDish(WidgetRef ref, String id) {
   if (fromCatalog != null) return fromCatalog;
   for (final r in ref.read(aiProvider).results) {
     if (r.match.dish.id == id) return r.match.dish;
+  }
+  // "أكلاتي" keeps a copy of every recipe the user cooked.
+  for (final c in ref.read(historyProvider).value ?? const <CookedItem>[]) {
+    if (c.dishId == id && c.dish != null) return c.dish;
   }
   return null;
 }

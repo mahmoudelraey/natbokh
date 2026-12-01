@@ -8,6 +8,7 @@ import '../../data/categories.dart';
 import '../../models/dish.dart';
 import '../../services/ingredient_recognizer.dart';
 import '../../state/kitchen_state.dart';
+import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
 import '../../widgets/common.dart';
@@ -130,9 +131,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         const SizedBox(height: 16),
                         _SectionTitle(icon: Icons.grid_view_rounded, text: 'أقسام المكونات'),
                         const SizedBox(height: 12),
+                        // بروتين - نشويات - بقوليات / فاكهة وخضار - ألبان وجبن - توابل وصلصات
                         for (final row in const [
-                          [IngredientCategory.vegetables, IngredientCategory.protein, IngredientCategory.dairy],
-                          [IngredientCategory.starches, IngredientCategory.legumes, IngredientCategory.spices],
+                          [IngredientCategory.protein, IngredientCategory.starches, IngredientCategory.legumes],
+                          [IngredientCategory.vegetables, IngredientCategory.dairy, IngredientCategory.spices],
                         ]) ...[
                           Row(
                             children: [
@@ -148,7 +150,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ],
                             ],
                           ),
-                          if (row.first == IngredientCategory.vegetables) const SizedBox(height: 10),
+                          if (row.first == IngredientCategory.protein) const SizedBox(height: 10),
                         ],
                         const SizedBox(height: 18),
                         _SelectedCard(
@@ -440,10 +442,11 @@ class _Header extends ConsumerWidget {
           onTap: () => ref.read(themeModeProvider.notifier).toggle(brightness),
         ),
         const SizedBox(width: 10),
+        // "أكلاتي" (or login first).
         _RoundButton(
-          icon: Icons.person_rounded,
-          tooltip: 'حسابي',
-          onTap: () => showSoon(context, 'الحساب جاي قريب'),
+          icon: ref.watch(sessionProvider) == null ? Icons.person_outline_rounded : Icons.person_rounded,
+          tooltip: ref.watch(sessionProvider) == null ? 'سجّل دخول' : 'أكلاتي',
+          onTap: () => context.push(ref.read(sessionProvider) == null ? '/login?next=/history' : '/history'),
         ),
       ],
     );

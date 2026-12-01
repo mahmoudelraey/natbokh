@@ -11,6 +11,9 @@ import '../../models/dish.dart';
 import '../../services/api_client.dart';
 import '../../services/device_id.dart';
 import '../../services/step_speaker.dart';
+import '../../state/history_state.dart';
+import '../../state/session_state.dart';
+import '../../app/router.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
 
@@ -109,6 +112,7 @@ class _CookScreenState extends ConsumerState<CookScreen> {
   /// completions with 👍 make the dish trusted for everyone.
   Future<void> _finish() async {
     _timer?.cancel();
+    _saveToHistory();
     final id = widget.dishId;
     if (isAiDish(id)) {
       final seconds = DateTime.now().difference(_startedAt).inSeconds;
@@ -135,6 +139,34 @@ class _CookScreenState extends ConsumerState<CookScreen> {
       }
     }
     if (mounted) context.go('/');
+  }
+
+  /// "أكلاتي": remember this dish for a logged-in user (fire and forget).
+  /// Not logged in: a hint with a shortcut to log in.
+  void _saveToHistory() {
+    final dish = _dish;
+    if (dish == null) return;
+    final session = ref.read(sessionProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (session == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('سجّل برقم موبايلك عشان نحفظلك الأكلات اللي بتطبخها'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(label: 'سجّل', onPressed: () => appRouter.push('/login?next=/history')),
+      ));
+      return;
+    }
+    final api = ref.read(apiClientProvider);
+    unawaited(() async {
+      try {
+        await api.recordCooked(session.token, dish);
+        container.invalidate(historyProvider);
+      } on UnauthorizedApiException {
+        await container.read(sessionProvider.notifier).expired();
+      } catch (_) {
+        // Offline: not saved this time.
+      }
+    }());
   }
 
   void _addMinute() => setState(() {

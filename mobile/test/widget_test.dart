@@ -9,6 +9,9 @@ import 'package:natbokh_eh/services/ingredient_recognizer.dart';
 import 'package:natbokh_eh/state/kitchen_state.dart';
 import 'package:natbokh_eh/utils/arabic.dart';
 import 'package:natbokh_eh/utils/speech_text.dart';
+import 'package:natbokh_eh/state/history_state.dart';
+import 'package:natbokh_eh/data/countries.dart';
+import 'package:natbokh_eh/services/api_client.dart';
 import 'package:natbokh_eh/services/step_speaker.dart';
 
 void main() {
@@ -262,5 +265,97 @@ void main() {
     );
     expect(AiNotifier.keyFor(k, open: true), 'open|lunch|fast');
     expect(AiNotifier.keyFor(k), isNot(startsWith('open|')));
+  });
+
+  group('أكلاتي', () {
+    CookedItem cooked(int id, DateTime at) =>
+        CookedItem(id: id, dishId: 'd$id', dishName: 'أكلة $id', cookedAt: at);
+
+    test('Week starts on Saturday', () {
+      // Tue 1 Dec 2026 -> Sat 28 Nov 2026
+      expect(weekStart(DateTime(2026, 12, 1, 15)), DateTime(2026, 11, 28));
+      expect(weekStart(DateTime(2026, 11, 28, 0, 5)), DateTime(2026, 11, 28)); // Saturday itself
+      expect(weekStart(DateTime(2026, 11, 27, 23)), DateTime(2026, 11, 21)); // Friday belongs to the week before
+    });
+
+    test('Groups this week and last week by day, newest first', () {
+      final now = DateTime(2026, 12, 1, 20); // Tuesday evening
+      final weeks = groupHistory([
+        cooked(1, DateTime(2026, 12, 1, 13)), // today
+        cooked(2, DateTime(2026, 12, 1, 19)), // today, later
+        cooked(3, DateTime(2026, 11, 29, 14)), // Sunday this week
+        cooked(4, DateTime(2026, 11, 27, 21)), // Friday last week
+        cooked(5, DateTime(2026, 11, 21, 9)), // Saturday last week
+        cooked(6, DateTime(2026, 11, 20, 9)), // two weeks ago: left out
+      ], now);
+
+      expect(weeks.map((w) => w.title).toList(), ['الأسبوع ده', 'الأسبوع اللي فات']);
+      expect(weeks[0].count, 3);
+      expect(weeks[0].days.map((d) => d.date).toList(), [DateTime(2026, 12, 1), DateTime(2026, 11, 29)]);
+      expect(weeks[0].days.first.items.map((i) => i.id).toList(), [2, 1]);
+      expect(weeks[1].count, 2);
+      expect(weeks[1].days.map((d) => d.date).toList(), [DateTime(2026, 11, 27), DateTime(2026, 11, 21)]);
+    });
+
+    test('Day labels', () {
+      final now = DateTime(2026, 12, 1, 20);
+      expect(dayLabel(DateTime(2026, 12, 1, 8), now), 'النهارده');
+      expect(dayLabel(DateTime(2026, 11, 30, 23), now), 'امبارح');
+      expect(dayLabel(DateTime(2026, 11, 28), now), 'السبت');
+    });
+
+    test('History item from the server, recipe copy survives a round trip', () {
+      final item = CookedItem.fromJson({
+        'id': 7,
+        'dishId': 'koshari',
+        'dishName': 'كشري',
+        'cookedAt': '2026-12-01T10:00:00Z',
+        'dish': {
+          'id': 'koshari', 'name': 'كشري', 'minutes': 60, 'cardColor': '#FFC46B',
+          'moods': ['FAMILY'], 'meals': ['LUNCH'],
+          'ingredients': [{'name': 'عدس', 'qty': 1, 'unit': 'كوب'}],
+          'steps': [{'text': 'اسلق العدس', 'seconds': 600, 'uses': ['عدس']}],
+        },
+      });
+      expect(item.cookedAt.isUtc, isFalse);
+      expect(item.dish!.name, 'كشري');
+      final again = Dish.fromJson(item.dish!.toJson());
+      expect(again.cardColor, item.dish!.cardColor);
+      expect(again.steps.first.seconds, 600);
+      expect(again.moods, {Mood.family});
+      expect(item.dish!.toJson()['cardColor'], '#FFC46B');
+    });
+  });
+
+  test('Country code picker builds the full number', () {
+    final eg = kDefaultCountry;
+    final sa = kCountries.firstWhere((c) => c.iso == 'SA');
+    expect(eg.iso, 'EG');
+    expect(eg.flag, '🇪🇬');
+    expect(fullPhone(eg, '01001234567'), '+201001234567');
+    expect(fullPhone(eg, '1001234567'), '+201001234567');
+    expect(fullPhone(eg, '٠١٠٠١٢٣٤٥٦٧'), '+201001234567');
+    expect(fullPhone(eg, '010 0123-4567'), '+201001234567');
+    expect(fullPhone(eg, '201001234567'), '+201001234567'); // typed the code too
+    expect(fullPhone(eg, '+966551234567'), '+966551234567'); // own code wins
+    expect(fullPhone(eg, '00966551234567'), '+966551234567');
+    expect(fullPhone(sa, '0551234567'), '+966551234567');
+    expect(phoneLooksValid(eg, '0100123456'), isFalse);
+    expect(phoneLooksValid(eg, '01001234567'), isTrue);
+    expect(phoneLooksValid(sa, '0551234567'), isTrue);
+    expect(phoneLooksValid(sa, '01001234567'), isFalse);
+    expect(phoneLooksValid(eg, '+971501234567'), isTrue);
+  });
+
+  test('AI job snapshot reads today\'s remaining requests', () {
+    final snap = AiJobSnapshot.fromJson({
+      'id': 'j1', 'done': true, 'pending': 0, 'results': [], 'remaining': 3, 'limitReached': false,
+    });
+    expect(snap.remaining, 3);
+    expect(snap.limitReached, isFalse);
+    final old = AiJobSnapshot.fromJson({'id': 'j2', 'done': false, 'pending': 1, 'results': []});
+    expect(old.remaining, isNull);
+    expect(old.limitReached, isFalse);
+    expect(AiLimitException('x'), isA<ApiException>());
   });
 }

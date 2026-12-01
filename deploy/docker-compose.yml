@@ -41,6 +41,9 @@ services:
       OLLAMA_ENABLED: "false"
       AI_TRUST_COMPLETIONS: ${AI_TRUST_COMPLETIONS:-1}
       AI_CUISINE: ${AI_CUISINE:-EGYPTIAN}
+      # Daily AI requests per phone / per network address (saved answers are free).
+      AI_DEVICE_DAILY_LIMIT: ${AI_DEVICE_DAILY_LIMIT:-10}
+      AI_IP_DAILY_LIMIT: ${AI_IP_DAILY_LIMIT:-40}
       # Egyptian voice for cook mode (Azure Speech, Free F0). Empty = phones use their own voice.
       AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
       AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-}
