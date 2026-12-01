@@ -36,8 +36,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
-  /// Mic: tap to talk (words appear live), tap again to stop early.
-  /// The ingredients heard are added to the selection.
+  /// Mic: tap to start, tap again to stop. It keeps listening through pauses
+  /// until the user taps stop; ingredients are added live as they are heard.
   Future<void> _listen() async {
     if (_listening) {
       await _recognizer.stop();
@@ -47,15 +47,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _listening = true;
       _transcript = null;
     });
+    final synonyms = ref.read(catalogProvider).synonyms;
+    final kitchen = ref.read(kitchenProvider.notifier);
     try {
       final text = await _recognizer.listen(
         onPartial: (t) {
-          if (mounted) setState(() => _transcript = t);
+          if (!mounted) return;
+          setState(() => _transcript = t);
+          // Show each ingredient as soon as it's said.
+          kitchen.addAll(parseIngredients(t, synonyms));
         },
       );
-      final synonyms = ref.read(catalogProvider).synonyms;
       final found = parseIngredients(text, synonyms);
-      ref.read(kitchenProvider.notifier).addAll(found);
+      kitchen.addAll(found);
       if (!mounted) return;
       setState(() => _transcript = text.trim().isEmpty ? null : text);
       if (text.trim().isNotEmpty && found.isEmpty) {

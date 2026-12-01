@@ -18,21 +18,47 @@ class RecognizerException implements Exception {
 /// Turns the user's voice into text. Only the text is used (parseIngredients):
 /// no audio is sent to our server.
 abstract class IngredientRecognizer {
-  /// Listens until the user stops talking (or [stop]) and returns what was said.
-  /// [onPartial] gets the words live while they speak.
+  /// Keeps listening until [stop] is called (pauses in speech don't end it) and
+  /// returns everything that was said. [onPartial] gets the text live.
   Future<String> listen({void Function(String partial)? onPartial});
 
+  /// Ends listening; the [listen] future then completes with the full text.
   Future<void> stop();
 }
 
 /// The phone's own speech recognition (Google on Android, Apple on iOS, the
 /// browser on web) via the free `speech_to_text` package, in Egyptian Arabic.
+///
+/// The phone stops recognizing by itself after a few seconds of silence, so a
+/// new round starts automatically until the user taps stop, and the words of
+/// every round are joined together.
 class SpeechIngredientRecognizer implements IngredientRecognizer {
+  /// Only a safety net if the user forgets the mic on (battery).
+  static const _safetyLimit = Duration(minutes: 10);
+
   final SpeechToText _speech = SpeechToText();
   bool _available = false;
   String? _localeId;
-  Completer<String>? _current;
-  String _last = '';
+
+  Completer<String>? _session;
+  void Function(String partial)? _onPartial;
+  Timer? _safetyTimer;
+  bool _wanted = false; // the user wants the mic on
+  bool _restartScheduled = false;
+  int _failuresInARow = 0;
+
+  /// Text of finished rounds, and of the round in progress.
+  String _committed = '';
+  String _current = '';
+
+  String get _text => _join(_committed, _current);
+
+  static String _join(String a, String b) {
+    final x = a.trim(), y = b.trim();
+    if (x.isEmpty) return y;
+    if (y.isEmpty) return x;
+    return '$x $y';
+  }
 
   Future<void> _init() async {
     if (_available) return;
@@ -63,51 +89,115 @@ class SpeechIngredientRecognizer implements IngredientRecognizer {
           'مش قادرين نستخدم المايك. اسمح للتطبيق بالمايك من الإعدادات، أو اختار المكونات بنفسك.');
     }
     if (_speech.isListening) await _speech.stop();
-    _last = '';
-    final done = _current = Completer<String>();
-    await _speech.listen(
-      onResult: (r) {
-        _last = r.recognizedWords;
-        onPartial?.call(_last);
-        if (r.finalResult) _finish();
-      },
-      localeId: _localeId,
-      listenFor: const Duration(seconds: 20),
-      pauseFor: const Duration(seconds: 3),
-      listenOptions: SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: true,
-        listenMode: ListenMode.dictation,
-      ),
-    );
-    return done.future.timeout(const Duration(seconds: 25), onTimeout: () {
-      _speech.stop();
-      return _last;
-    });
+    _committed = '';
+    _current = '';
+    _failuresInARow = 0;
+    _onPartial = onPartial;
+    _wanted = true;
+    final session = _session = Completer<String>();
+    _safetyTimer?.cancel();
+    _safetyTimer = Timer(_safetyLimit, stop);
+    await _startRound();
+    return session.future;
   }
 
   @override
   Future<void> stop() async {
+    if (!_wanted && _session == null) return;
+    _wanted = false;
+    _safetyTimer?.cancel();
     if (_speech.isListening) await _speech.stop();
+    // The last words arrive just after stopping.
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    _commitRound();
+    _complete();
   }
 
-  void _finish([Object? error]) {
-    final c = _current;
-    if (c == null || c.isCompleted) return;
-    _current = null;
-    if (error != null && _last.trim().isEmpty) {
-      c.completeError(error);
-    } else {
-      c.complete(_last);
+  Future<void> _startRound() async {
+    _restartScheduled = false;
+    if (!_wanted || _speech.isListening) return;
+    try {
+      await _speech.listen(
+        onResult: (r) {
+          _current = r.recognizedWords;
+          _failuresInARow = 0;
+          _onPartial?.call(_text);
+          if (r.finalResult) _commitRound();
+        },
+        localeId: _localeId,
+        // Long limits; on Android the phone still ends a round after a pause,
+        // and the next round starts by itself (see _onStatus).
+        listenFor: _safetyLimit,
+        pauseFor: const Duration(seconds: 30),
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: false,
+          listenMode: ListenMode.dictation,
+        ),
+      );
+    } catch (_) {
+      _scheduleRestart(failed: true);
     }
   }
 
-  // "done" comes after the final result ("notListening" can come before it).
-  void _onStatus(String status) {
-    if (status == 'done') _finish();
+  void _commitRound() {
+    if (_current.trim().isNotEmpty) {
+      _committed = _join(_committed, _current);
+      _current = '';
+    }
   }
 
-  void _onError(SpeechRecognitionError e) => _finish(RecognizerException(_message(e.errorMsg)));
+  void _scheduleRestart({bool failed = false}) {
+    if (!_wanted || _restartScheduled) return;
+    if (failed && ++_failuresInARow > 5) {
+      _wanted = false;
+      _complete(const RecognizerException('المايك وقف لوحده، اضغط عليه تاني.'));
+      return;
+    }
+    _restartScheduled = true;
+    Future<void>.delayed(Duration(milliseconds: failed ? 700 : 250), _startRound);
+  }
+
+  void _complete([Object? error]) {
+    final c = _session;
+    if (c == null || c.isCompleted) return;
+    _session = null;
+    _safetyTimer?.cancel();
+    if (error != null && _text.isEmpty) {
+      c.completeError(error);
+    } else {
+      c.complete(_text);
+    }
+  }
+
+  // A round ended (pause in speech): keep its words and start the next one.
+  void _onStatus(String status) {
+    if (status == 'done' || status == 'notListening') {
+      _commitRound();
+      _scheduleRestart();
+    }
+  }
+
+  void _onError(SpeechRecognitionError e) {
+    final code = e.errorMsg;
+    // Silence or nothing understood: just listen again.
+    const transient = {
+      'error_no_match',
+      'error_speech_timeout',
+      'no-speech',
+      'error_client',
+      'error_busy',
+      'aborted',
+    };
+    if (transient.contains(code)) {
+      _commitRound();
+      _scheduleRestart(failed: code == 'error_busy' || code == 'error_client');
+      return;
+    }
+    // Permission, language or network problems: stop and tell the user.
+    _wanted = false;
+    _complete(RecognizerException(_message(code)));
+  }
 
   static String _message(String code) => switch (code) {
         'error_no_match' || 'error_speech_timeout' => 'مسمعتش حاجة واضحة. قرّب الموبايل وجرّب تاني.',
