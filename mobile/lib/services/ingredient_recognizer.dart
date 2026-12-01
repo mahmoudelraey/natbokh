@@ -119,7 +119,11 @@ class SpeechIngredientRecognizer implements IngredientRecognizer {
     try {
       await _speech.listen(
         onResult: (r) {
-          _current = r.recognizedWords;
+          final words = r.recognizedWords;
+          // Some phones keep the round open after a pause and then report only
+          // the new words ("بطاطس" instead of "لحمه رز بطاطس"): keep the old ones.
+          if (isNewSegment(_current, words)) _commitRound();
+          _current = words;
           _failuresInARow = 0;
           _onPartial?.call(_text);
           if (r.finalResult) _commitRound();
@@ -141,10 +145,23 @@ class SpeechIngredientRecognizer implements IngredientRecognizer {
   }
 
   void _commitRound() {
-    if (_current.trim().isNotEmpty) {
-      _committed = _join(_committed, _current);
-      _current = '';
-    }
+    final current = _current.trim();
+    _current = '';
+    if (current.isEmpty) return;
+    // The final result can repeat what a pause already saved: don't add it twice.
+    if (normalizeAr(_committed).endsWith(normalizeAr(current))) return;
+    _committed = _join(_committed, current);
+  }
+
+  /// True when [next] is a fresh start rather than a longer/corrected version of
+  /// [previous]: it no longer contains the first word that was heard.
+  /// "لحمه رز" → "لحمة رز بطاطس": same round. "لحمه رز" → "بطاطس": new round.
+  static bool isNewSegment(String previous, String next) {
+    final p = normalizeAr(previous).trim();
+    final n = normalizeAr(next).trim();
+    if (p.isEmpty || n.isEmpty) return false;
+    final first = p.split(RegExp(r'\s+')).first;
+    return !n.contains(first);
   }
 
   void _scheduleRestart({bool failed = false}) {

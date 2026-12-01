@@ -358,4 +358,12 @@ void main() {
     expect(old.limitReached, isFalse);
     expect(AiLimitException('x'), isA<ApiException>());
   });
+
+  test('Mic keeps earlier words when the phone starts a new segment', () {
+    expect(SpeechIngredientRecognizer.isNewSegment('لحمه رز', 'بطاطس'), isTrue);
+    expect(SpeechIngredientRecognizer.isNewSegment('لحمه رز', 'لحمة رز بطاطس'), isFalse); // ه/ة same
+    expect(SpeechIngredientRecognizer.isNewSegment('لحمه', 'لحمه رز'), isFalse);
+    expect(SpeechIngredientRecognizer.isNewSegment('', 'بطاطس'), isFalse);
+    expect(SpeechIngredientRecognizer.isNewSegment('لحمه رز', ''), isFalse);
+  });
 }
