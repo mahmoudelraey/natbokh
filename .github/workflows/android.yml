@@ -43,7 +43,18 @@ jobs:
         with:
           channel: stable
           cache: true
-
+      - name: Let Gradle use Maven Central
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/repositories.gradle <<'EOF'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  mavenCentral()
+                  google()
+                  gradlePluginPortal()
+              }
+          }
+          EOF  
       - name: Get packages
         run: flutter pub get
 
