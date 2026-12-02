@@ -62,6 +62,9 @@ android {
     buildTypes {
         release {
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // R8 shrinks release builds; proguard-rules.pro keeps classes created by reflection
+            // (WorkManager's database, brought in by AdMob), or the app crashes at launch.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
