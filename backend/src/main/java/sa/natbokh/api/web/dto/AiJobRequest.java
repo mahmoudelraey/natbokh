@@ -13,12 +13,18 @@ import java.util.List;
  *
  * @param exclude names already shown to the user ("اقتراحات أكتر"): the AI is asked for
  *                different dishes and these never come back in the answer
+ * @param combo   "اقترح منيو كامل": full meals of 2–3 dishes instead of single dishes
  */
 public record AiJobRequest(
         @NotNull @Size(max = 100) List<String> ingredients,
         Mood mood,
         Meal meal,
-        @Size(max = 60) List<@Size(max = 120) String> exclude) {
+        @Size(max = 60) List<@Size(max = 120) String> exclude,
+        Boolean combo) {
+
+    public boolean isCombo() {
+        return Boolean.TRUE.equals(combo);
+    }
 
     public SuggestionRequest toSuggestionRequest() {
         return new SuggestionRequest(ingredients, mood, meal);

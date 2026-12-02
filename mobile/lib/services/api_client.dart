@@ -31,10 +31,16 @@ class AiSuggestion {
 /// or "trusted" (people cooked it and liked it). Which AI service wrote it is
 /// never sent to the app.
 class AiJobItem {
-  const AiJobItem(this.source, this.suggestion);
+  const AiJobItem(this.source, this.suggestion, {this.meal, this.course});
 
   final String source;
   final AiSuggestion suggestion;
+
+  /// Full meals ("اقترح منيو كامل"): dishes with the same number are one meal.
+  final int? meal;
+
+  /// Full meals: شوربة، طبق رئيسي، طبق جانبي…
+  final String? course;
 
   /// Small tag on the card, or null for brand-new AI dishes.
   String? get tag => switch (source) {
@@ -46,6 +52,8 @@ class AiJobItem {
   factory AiJobItem.fromJson(Map<String, dynamic> j) => AiJobItem(
         (j['source'] as String?) ?? 'ai',
         AiSuggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
+        meal: (j['meal'] as num?)?.toInt(),
+        course: j['course'] as String?,
       );
 }
 
@@ -118,6 +126,7 @@ class ApiClient {
     required Meal meal,
     bool fresh = false,
     List<String> exclude = const [],
+    bool combo = false,
   }) async {
     final device = await deviceId();
     final http.Response res;
@@ -136,6 +145,7 @@ class ApiClient {
               'mood': mood.name.toUpperCase(),
               'meal': meal.name.toUpperCase(),
               if (exclude.isNotEmpty) 'exclude': exclude.take(60).toList(),
+              if (combo) 'combo': true,
             }),
           )
           .timeout(const Duration(seconds: 15));

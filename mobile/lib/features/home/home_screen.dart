@@ -8,6 +8,7 @@ import '../../data/categories.dart';
 import '../../models/dish.dart';
 import '../../services/ingredient_recognizer.dart';
 import '../../state/kitchen_state.dart';
+import '../../state/menu_state.dart';
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
@@ -211,9 +212,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 : () => context.push('/suggestions'),
                       ),
                       const SizedBox(height: 10),
-                      // Ask the AI straight away, without picking anything:
-                      // it suggests popular dishes for the chosen meal and mood.
-                      _AskAiDirectly(onTap: () => context.push('/ai?open=1')),
+                      // Ask the AI straight away, without picking anything (popular dishes
+                      // for the meal and mood), or for full meals of 2–3 dishes.
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _AskAiDirectly(
+                              icon: Icons.auto_awesome,
+                              label: 'اقترح أكلة',
+                              semantics: 'اقترح عليّا أكلة بالذكاء الاصطناعي من غير ما أختار مكونات',
+                              onTap: () => context.push('/ai?open=1'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _AskAiDirectly(
+                              icon: Icons.restaurant_menu_rounded,
+                              label: 'منيو كامل',
+                              semantics: 'اقترح عليّا منيو كامل: شوربة وطبق رئيسي وطبق جانبي',
+                              onTap: () => context.push('/ai?combo=1'),
+                            ),
+                          ),
+                        ],
+                      ),
                       const AdBannerSlot(),
                     ],
                   ),
@@ -227,19 +248,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-/// Secondary button under the main CTA: "مش عارف تختار؟ اقترح عليّا على طول".
+/// Secondary AI buttons under the main CTA ("اقترح أكلة" / "منيو كامل").
 class _AskAiDirectly extends StatelessWidget {
-  const _AskAiDirectly({required this.onTap});
+  const _AskAiDirectly({
+    required this.icon,
+    required this.label,
+    required this.semantics,
+    required this.onTap,
+  });
 
+  final IconData icon;
+  final String label;
+  final String semantics;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final radius = BorderRadius.circular(28);
+    final radius = BorderRadius.circular(26);
     return Semantics(
       button: true,
-      label: 'اقترح عليّا أكلة بالذكاء الاصطناعي من غير ما أختار مكونات',
+      label: semantics,
       excludeSemantics: true,
       child: Material(
         color: p.surface,
@@ -249,7 +278,7 @@ class _AskAiDirectly extends StatelessWidget {
           onTap: onTap,
           child: Container(
             height: 50,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               borderRadius: radius,
               border: Border.all(color: AppColors.green.withValues(alpha: 0.55), width: 1.4),
@@ -257,22 +286,14 @@ class _AskAiDirectly extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.auto_awesome, size: 20, color: p.limeText),
-                const SizedBox(width: 8),
+                Icon(icon, size: 20, color: p.limeText),
+                const SizedBox(width: 6),
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text.rich(
-                      TextSpan(children: [
-                        TextSpan(text: 'مش عارف تختار؟ ', style: TextStyle(color: p.muted)),
-                        TextSpan(
-                          text: 'اقترح عليّا على طول',
-                          style: TextStyle(color: p.text, fontWeight: FontWeight.w700),
-                        ),
-                      ]),
-                      maxLines: 1,
-                      style: const TextStyle(fontSize: 16),
-                    ),
+                    child: Text(label,
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
                   ),
                 ),
               ],
@@ -414,7 +435,11 @@ class _Header extends ConsumerWidget {
 
     return Row(
       children: [
-        Container(
+        // Takes the free space; the title is only cut (…) when the phone is too small.
+        Expanded(
+          child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Container(
           height: 50,
           padding: const EdgeInsetsDirectional.only(start: 6, end: 18),
           decoration: BoxDecoration(
@@ -432,14 +457,23 @@ class _Header extends ConsumerWidget {
                 child: Image.asset('assets/images/logo_chef.png', width: 40, height: 38, fit: BoxFit.cover),
               ),
               const SizedBox(width: 8),
-              Text(
-                'مطبخك الذكي',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
+              Flexible(
+                child: Text(
+                  'مطبخك الذكي',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
+                ),
               ),
             ],
           ),
         ),
-        const Spacer(),
+        ),
+        ),
+        const SizedBox(width: 8),
+        // "منيو النهارده" with how many dishes it has.
+        _MenuButton(count: ref.watch(menuProvider).dishes.length),
+        const SizedBox(width: 10),
         _RoundButton(
           icon: p.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
           tooltip: p.isDark ? 'الوضع الفاتح' : 'الوضع الداكن',
@@ -452,6 +486,47 @@ class _Header extends ConsumerWidget {
           tooltip: ref.watch(sessionProvider) == null ? 'سجّل دخول' : 'أكلاتي',
           onTap: () => context.push(ref.read(sessionProvider) == null ? '/login?next=/history' : '/history'),
         ),
+      ],
+    );
+  }
+}
+
+class _MenuButton extends StatelessWidget {
+  const _MenuButton({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        _RoundButton(
+          icon: Icons.restaurant_menu_rounded,
+          tooltip: count == 0 ? 'منيو النهارده' : 'منيو النهارده: ${arNum(count)}',
+          onTap: () => context.push('/menu'),
+        ),
+        if (count > 0)
+          PositionedDirectional(
+            top: -4,
+            end: -4,
+            child: IgnorePointer(
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 20),
+                height: 20,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.green,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.bg, width: 1.5),
+                ),
+                child: Text(arNum(count),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.white)),
+              ),
+            ),
+          ),
       ],
     );
   }

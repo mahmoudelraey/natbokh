@@ -185,6 +185,31 @@ public class AiSuggestionService {
 
     private final Map<String, JobQuota> jobQuota = new ConcurrentHashMap<>();
 
+    /** Full meals: which meal and course each dish (by normalized name) belongs to, per job. */
+    record Course(int meal, String course) {
+    }
+
+    private final Map<String, Map<String, Course>> jobCourses = new ConcurrentHashMap<>();
+
+    /**
+     * Meal numbers are made unique per AI service (service 0's meal 1 ≠ service 1's meal 1),
+     * so each meal's dishes stay grouped in the app.
+     */
+    private void rememberCourses(AiJob job, List<AiRecipe.Dish> raw, int providerIndex) {
+        Map<String, Course> courses = jobCourses.computeIfAbsent(job.id(), k -> new ConcurrentHashMap<>());
+        for (AiRecipe.Dish d : raw) {
+            if (d == null || d.name() == null) {
+                continue;
+            }
+            int meal = (providerIndex + 1) * 100 + (d.meal() == null ? 0 : Math.max(0, Math.min(d.meal(), 99)));
+            String course = d.course() == null || d.course().isBlank() ? null : d.course().trim();
+            if (course != null && course.length() > 30) {
+                course = course.substring(0, 30);
+            }
+            courses.putIfAbsent(AiJob.normalize(d.name()), new Course(meal, course));
+        }
+    }
+
     /**
      * Starts a job: every provider with free quota gets the request in parallel.
      *
@@ -200,9 +225,19 @@ public class AiSuggestionService {
      * @param quota   the caller's daily AI allowance
      */
     public AiJob start(SuggestionRequest request, boolean fresh, List<String> exclude, QuotaGate quota) {
+        return start(request, fresh, exclude, quota, false);
+    }
+
+    /**
+     * @param combo "اقترح منيو كامل": full meals of 2–3 dishes eaten together (e.g. شوربة لسان
+     *              عصفور + محشي ورق عنب + لحمة مسلوقة); each dish comes back with its meal number
+     *              and course
+     */
+    public AiJob start(SuggestionRequest request, boolean fresh, List<String> exclude, QuotaGate quota,
+                       boolean combo) {
         purgeOldJobs();
         Set<String> have = new TreeSet<>(request.ingredients());
-        String key = String.join(",", have) + "|" + request.meal() + "|" + request.mood();
+        String key = (combo ? "combo|" : "") + String.join(",", have) + "|" + request.meal() + "|" + request.mood();
         Set<String> excluded = new java.util.HashSet<>();
         exclude.forEach(n -> excluded.add(AiJob.normalize(n)));
         boolean more = !excluded.isEmpty();
@@ -225,7 +260,8 @@ public class AiSuggestionService {
         boolean open = isOpen(have, ctx.mapper().staples());
 
         // 1) Dishes saved from earlier AI answers that fit (skipped for "اقتراحات تانية").
-        List<AiJob.Item> saved = fresh ? List.of()
+        // Full meals are always new (saved dishes don't know which meal they belonged to).
+        List<AiJob.Item> saved = fresh || combo ? List.of()
                 : open ? savedForOpen(request.meal(), request.mood())
                 : savedMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood());
         saved = saved.stream()
@@ -275,7 +311,9 @@ public class AiSuggestionService {
         // that is already in the catalog is answered with our own recipe instead (see run()).
         List<String> avoid = new ArrayList<>(exclude);
         saved.forEach(i -> avoid.add(i.suggestion().dish().name()));
-        String prompt = open
+        String prompt = combo
+                ? comboPrompt(have, ctx.mapper().staples(), request.meal(), request.mood(), avoid)
+                : open
                 ? openPrompt(ctx.mapper().staples(), request.meal(), request.mood(), avoid)
                 : userPrompt(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood(), avoid);
         // Different seed per request so "fresh" results never reuse old dish ids.
@@ -293,7 +331,7 @@ public class AiSuggestionService {
         remember(job, remaining, false);
 
         for (ProviderSlot slot : chosen) {
-            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key, open, excluded));
+            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key, open, excluded, combo));
         }
         return job;
     }
@@ -307,7 +345,7 @@ public class AiSuggestionService {
     public PublicJob publicJob(String id) {
         AiJob.Snapshot s = job(id);
         JobQuota q = jobQuota.getOrDefault(id, new JobQuota(null, false));
-        return toPublic(s, q.remaining(), q.limitReached());
+        return toPublic(s, q.remaining(), q.limitReached(), jobCourses.getOrDefault(id, Map.of()));
     }
 
     private record AiMapperContext(AiDishMapper mapper, Map<String, DishDto> catalogByName) {
@@ -349,15 +387,23 @@ public class AiSuggestionService {
     }
 
     private void run(ProviderSlot slot, AiJob job, AiMapperContext ctx, String prompt, Set<String> have,
-                     SuggestionRequest request, String seed, String key, boolean open, Set<String> excluded) {
+                     SuggestionRequest request, String seed, String key, boolean open, Set<String> excluded,
+                     boolean combo) {
         AiProvider p = slot.provider();
         long started = System.currentTimeMillis();
         try {
-            String answer = p.chatJson(systemPrompt, prompt, AiRecipe.schema(), 0.7, slot.maxTokens());
+            String answer = combo
+                    // A full-meal answer has 2–3 times more dishes: allow more tokens.
+                    ? p.chatJson(systemPrompt, prompt, AiRecipe.comboSchema(), 0.7, Math.min(slot.maxTokens() * 2, 8000))
+                    : p.chatJson(systemPrompt, prompt, AiRecipe.schema(), 0.7, slot.maxTokens());
             long ms = System.currentTimeMillis() - started;
+            List<AiRecipe.Dish> raw = parse(p, answer);
+            if (combo) {
+                rememberCourses(job, raw, slots.indexOf(slot));
+            }
             List<SuggestionDto> mapped = ctx.mapper().toSuggestions(
                     // Ids must not reveal the provider: use its position, not its name.
-                    parse(p, answer), new HashSet<>(have), request.mood(), request.meal(),
+                    raw, new HashSet<>(have), request.mood(), request.meal(),
                     seed + "p" + slots.indexOf(slot));
             Set<String> staples = ctx.mapper().staples();
             Set<String> spices = ctx.mapper().spices();
@@ -366,17 +412,20 @@ public class AiSuggestionService {
                     // Already on the user's screen ("اقتراحات أكتر").
                     .filter(s -> !excluded.contains(AiJob.normalize(s.dish().name())))
                     // Open mode: the user picked nothing, so everything is "missing" by design.
-                    .filter(s -> open || s.missing().size() <= 3)
+                    // Full meals: the user's ingredients are only a hint.
+                    .filter(s -> open || combo || s.missing().size() <= 3)
                     // The model sometimes suggests dishes that ignore what the user has.
-                    .filter(s -> open || SuggestionRanker.isRelevant(coverage(s, have, staples, spices), required))
-                    .sorted(Comparator
+                    .filter(s -> open || combo
+                            || SuggestionRanker.isRelevant(coverage(s, have, staples, spices), required))
+                    // Full meals keep the model's order, so each meal's dishes stay together.
+                    .sorted(combo ? (a, b) -> 0 : Comparator
                             .comparing((SuggestionDto s) -> coverage(s, have, staples, spices).score(),
                                     Comparator.reverseOrder())
                             // Real, well-known dishes of this meal first, unusual ones last.
                             .thenComparingInt(s -> cuisine.famousRank(s.dish().name(), request.meal()))
                             .thenComparing(s -> !fitsMood(s.dish(), request.mood()))
                             .thenComparingInt(s -> s.missing().size()))
-                    .limit(count)
+                    .limit(combo ? count * 3L : count)
                     .toList();
             log.info("AI {} answered in {} ms with {} dishes", p.id(), ms, list.size());
             job.succeeded(p, ms, list);
@@ -403,7 +452,11 @@ public class AiSuggestionService {
     }
 
     /** What the app sees: no provider names, models or provider errors. */
-    public record PublicItem(String source, SuggestionDto suggestion) {
+    /**
+     * @param meal   full meals only: dishes with the same number are one meal
+     * @param course full meals only: شوربة، طبق رئيسي، طبق جانبي…
+     */
+    public record PublicItem(String source, SuggestionDto suggestion, Integer meal, String course) {
     }
 
     /**
@@ -424,11 +477,21 @@ public class AiSuggestionService {
     }
 
     public static PublicJob toPublic(AiJob.Snapshot s, Integer remaining, boolean limitReached) {
+        return toPublic(s, remaining, limitReached, Map.of());
+    }
+
+    static PublicJob toPublic(AiJob.Snapshot s, Integer remaining, boolean limitReached,
+                              Map<String, Course> courses) {
         int pending = (int) s.providers().stream().filter(p -> p.status() == AiJob.Status.PENDING).count();
         List<PublicItem> items = s.results().stream()
-                .map(i -> new PublicItem(
-                        !SAVED_ID.equals(i.provider()) ? "ai" : TRUSTED_LABEL.equals(i.label()) ? "trusted" : "saved",
-                        i.suggestion()))
+                .map(i -> {
+                    Course c = courses.get(AiJob.normalize(i.suggestion().dish().name()));
+                    return new PublicItem(
+                            !SAVED_ID.equals(i.provider()) ? "ai" : TRUSTED_LABEL.equals(i.label()) ? "trusted" : "saved",
+                            i.suggestion(),
+                            c == null ? null : c.meal(),
+                            c == null ? null : c.course());
+                })
                 .toList();
         String error = null;
         if (s.done() && items.isEmpty()) {
@@ -588,6 +651,7 @@ public class AiSuggestionService {
         Instant cutoff = Instant.now().minus(JOB_TTL);
         jobs.values().removeIf(j -> j.createdAt().isBefore(cutoff));
         jobQuota.keySet().retainAll(jobs.keySet());
+        jobCourses.keySet().retainAll(jobs.keySet());
     }
 
     /** Meal and mood come first, as instructions (not just labels). */
@@ -634,6 +698,37 @@ public class AiSuggestionService {
         }
         p.append("لكل أكلة: اسم، وصف قصير، الوقت الكلي بالدقايق، المستوى، عدد الأفراد، ")
                 .append("المكونات بالكميات، والخطوات (من ٣ لـ ٥ خطوات، كل خطوة جملة قصيرة).");
+        return p.toString();
+    }
+
+    /** "اقترح منيو كامل": full meals of 2–3 dishes that are eaten together. */
+    String comboPrompt(Set<String> have, Set<String> staples, Meal meal, Mood mood, List<String> existing) {
+        StringBuilder p = new StringBuilder();
+        appendMealAndMood(p, meal, mood);
+        p.append("اقترح ٣ منيوهات (وجبات كاملة) ").append(cuisine.adjective)
+                .append(" مختلفة عن بعض. كل منيو فيه من ٢ لـ ٣ أكلات بتتاكل مع بعض على نفس السفرة")
+                .append(" زي ما الناس بتعمل في البيت.\n");
+        p.append(meal == Meal.BREAKFAST
+                ? "أمثلة: فول مدمس + طعمية + بيض بالبسطرمة، أو جبنة قريش بالطماطم + بيض مسلوق + فول بالزيت الحار.\n"
+                : meal == Meal.DINNER
+                ? "أمثلة: فول + طعمية + سلطة بلدي، أو شوربة عدس + كبدة إسكندراني، أو حواوشي + سلطة طحينة.\n"
+                : "أمثلة: شوربة لسان عصفور + محشي ورق عنب + لحمة مسلوقة، أو ملوخية + رز أبيض + فراخ محمرة، "
+                        + "أو بامية باللحمة + رز بالشعرية + سلطة خضرا.\n");
+        p.append("الأكلات تكون من الأكلات المشهورة دي أو زيها: ")
+                .append(String.join("، ", cuisine.famousFor(meal))).append(".\n");
+        p.append("لكل أكلة اكتب meal = رقم المنيو (1 أو 2 أو 3)، و course = نوعها في الوجبة ")
+                .append("(شوربة، طبق رئيسي، طبق جانبي، نشويات، سلطة، أو حلو). رتّب أكلات كل منيو ورا بعض.\n");
+        List<String> main = have.stream().filter(i -> !staples.contains(i)).toList();
+        if (!main.isEmpty()) {
+            p.append("عندي المكونات دي، استخدمها لو تنفع: ").append(String.join("، ", main)).append(".\n");
+        }
+        p.append("الأساسيات موجودة دايمًا: ").append(String.join("، ", staples)).append(".\n");
+        if (!existing.isEmpty()) {
+            p.append("متقترحش الأكلات دي لأنها ظاهرة للمستخدم بالفعل: ")
+                    .append(String.join("، ", existing)).append(".\n");
+        }
+        p.append("لكل أكلة: اسم، وصف قصير، الوقت الكلي بالدقايق، المستوى، عدد الأفراد، ")
+                .append("المكونات بالكميات، والخطوات (من ٣ لـ ٥ خطوات قصيرة).");
         return p.toString();
     }
 

@@ -55,7 +55,8 @@ public class AiController {
     /**
      * Sends the request to every provider that still has free quota, in parallel.
      * Body: {"ingredients": ["فراخ","رز","طماطم"], "mood": "FAMILY", "meal": "LUNCH",
-     *        "exclude": ["كشري"]}   (exclude = dishes already shown, for "اقتراحات أكتر")
+     *        "exclude": ["كشري"], "combo": false}
+     *   exclude = dishes already shown ("اقتراحات أكتر"); combo = full meals ("اقترح منيو كامل")
      * Header X-Device-Id: the phone's id, for its daily AI limit (429 when used up).
      */
     @PostMapping("/jobs")
@@ -65,7 +66,7 @@ public class AiController {
                                                @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
                                                HttpServletRequest http) {
         AiJob job = ai.start(request.toSuggestionRequest(), fresh, request.excludeOrEmpty(),
-                quota.gate(deviceId, http.getRemoteAddr()));
+                quota.gate(deviceId, http.getRemoteAddr()), request.isCombo());
         return ai.publicJob(job.id());
     }
 

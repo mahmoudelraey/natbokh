@@ -8,6 +8,7 @@ import '../../data/catalog.dart';
 import '../../models/dish.dart';
 import '../../state/ai_state.dart';
 import '../../state/kitchen_state.dart';
+import '../../state/menu_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
 import '../../widgets/common.dart';
@@ -170,6 +171,8 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                             icon: Icons.soup_kitchen_outlined,
                             onTap: () => context.push('/cook/${dish.id}'),
                           ),
+                          const SizedBox(height: 10),
+                          _AddToMenuButton(dish: dish),
                           const AdBannerSlot(),
                         ],
                       ),
@@ -181,6 +184,80 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "أضف لمنيو النهارده" / "في المنيو ✓": cook several dishes for the same meal.
+class _AddToMenuButton extends ConsumerWidget {
+  const _AddToMenuButton({required this.dish});
+
+  final Dish dish;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final menu = ref.watch(menuProvider);
+    final inMenu = menu.contains(dish.id);
+    final radius = BorderRadius.circular(28);
+    return Row(
+      children: [
+        Expanded(
+          child: Material(
+            color: inMenu ? p.limeTint : p.surface,
+            borderRadius: radius,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () {
+                ref.read(menuProvider.notifier).toggle(dish);
+                showSoon(context, inMenu ? 'اتشالت من منيو النهارده' : 'اتضافت لمنيو النهارده 🍽');
+              },
+              child: Container(
+                height: 50,
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(color: AppColors.green.withValues(alpha: inMenu ? 0.9 : 0.5), width: 1.4),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(inMenu ? Icons.check_circle_rounded : Icons.playlist_add_rounded,
+                        size: 22, color: inMenu ? AppColors.green : p.text),
+                    const SizedBox(width: 8),
+                    Text(inMenu ? 'في منيو النهارده' : 'أضف لمنيو النهارده',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (menu.dishes.isNotEmpty) ...[
+          const SizedBox(width: 10),
+          // Open the menu (shows how many dishes it has).
+          Material(
+            color: p.surface,
+            borderRadius: radius,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () => context.push('/menu'),
+              child: Container(
+                height: 50,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
+                child: Row(
+                  children: [
+                    Icon(Icons.restaurant_menu_rounded, size: 20, color: p.text),
+                    const SizedBox(width: 6),
+                    Text('المنيو (${arNum(menu.dishes.length)})',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

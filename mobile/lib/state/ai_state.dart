@@ -7,16 +7,28 @@ import '../services/api_client.dart';
 import '../utils/arabic.dart';
 import 'history_state.dart';
 import 'kitchen_state.dart';
+import 'menu_state.dart';
 
 enum AiStatus { idle, loading, done, error }
 
 /// A suggested dish plus an optional tag ("مجرَّبة" / "محفوظة").
 class AiResult {
-  const AiResult(this.match, this.tag);
+  const AiResult(this.match, this.tag, {this.meal, this.course});
 
   final DishMatch match;
   final String? tag;
+
+  /// Full meals: dishes with the same number are one meal; [course] = شوربة، طبق رئيسي…
+  final int? meal;
+  final String? course;
 }
+
+AiResult _resultOf(AiJobItem item) => AiResult(
+      DishMatch(item.suggestion.dish, item.suggestion.missing),
+      item.tag,
+      meal: item.meal,
+      course: item.course,
+    );
 
 class AiState {
   const AiState({
@@ -30,6 +42,7 @@ class AiState {
     this.limitReached = false,
     this.loadingMore = false,
     this.moreMessage,
+    this.combo = false,
   });
 
   /// `loading` can already have [results]: the fastest providers answered,
@@ -60,6 +73,9 @@ class AiState {
   /// Why "اقتراحات أكتر" found nothing new (shown under the list).
   final String? moreMessage;
 
+  /// "اقترح منيو كامل": results are full meals (grouped by [AiResult.meal]).
+  final bool combo;
+
   AiState copyWith({
     AiStatus? status,
     List<AiResult>? results,
@@ -81,6 +97,7 @@ class AiState {
         limitReached: limitReached ?? this.limitReached,
         loadingMore: loadingMore ?? this.loadingMore,
         moreMessage: clearMoreMessage ? null : moreMessage ?? this.moreMessage,
+        combo: combo,
       );
 }
 
@@ -99,7 +116,8 @@ class AiNotifier extends Notifier<AiState> {
     return const AiState();
   }
 
-  static String keyFor(KitchenState k, {bool open = false}) {
+  static String keyFor(KitchenState k, {bool open = false, bool combo = false}) {
+    if (combo) return 'combo|${(k.selected.toList()..sort()).join(',')}|${k.meal.name}|${k.mood.name}';
     if (open) return 'open|${k.meal.name}|${k.mood.name}';
     final ingredients = k.selected.toList()..sort();
     return '${ingredients.join(',')}|${k.meal.name}|${k.mood.name}';
@@ -108,9 +126,10 @@ class AiNotifier extends Notifier<AiState> {
   /// Asks every free AI provider at once and shows each answer as it arrives.
   /// Reuses the last answer when nothing changed (unless [force]).
   /// [open]: ignore the picked ingredients and let the AI choose for the meal and mood.
-  Future<void> fetch({bool force = false, bool open = false}) async {
+  /// [combo]: full meals of 2–3 dishes ("اقترح منيو كامل"); picked ingredients are a hint.
+  Future<void> fetch({bool force = false, bool open = false, bool combo = false}) async {
     final kitchen = ref.read(kitchenProvider);
-    final key = keyFor(kitchen, open: open);
+    final key = keyFor(kitchen, open: open, combo: combo);
     if (!force && state.requestKey == key && state.status == AiStatus.done) return;
     if (!force && state.requestKey == key && state.status == AiStatus.loading) return;
 
@@ -119,6 +138,7 @@ class AiNotifier extends Notifier<AiState> {
         status: AiStatus.loading,
         requestKey: key,
         open: open,
+        combo: combo,
         remaining: state.remaining,
         limitReached: state.limitReached);
     final api = ref.read(apiClientProvider);
@@ -130,10 +150,11 @@ class AiNotifier extends Notifier<AiState> {
         mood: kitchen.mood,
         meal: kitchen.meal,
         fresh: force,
+        combo: combo,
       );
       while (true) {
         if (gen != _generation) return; // a newer request took over
-        _apply(snap, key, open);
+        _apply(snap, key, open, combo);
         if (snap.done) return;
         if (DateTime.now().difference(started) > _giveUpAfter) {
           _stopWaiting(key, timedOut: true);
@@ -153,6 +174,7 @@ class AiNotifier extends Notifier<AiState> {
           requestKey: key,
           error: e.toString(),
           open: open,
+          combo: combo,
           remaining: e is AiLimitException ? 0 : state.remaining,
           limitReached: e is AiLimitException || state.limitReached,
         );
@@ -168,6 +190,7 @@ class AiNotifier extends Notifier<AiState> {
     if (key == null) return;
     final kitchen = ref.read(kitchenProvider);
     final open = state.open;
+    final combo = state.combo;
     final gen = _generation; // a new main request cancels this one
     final shown = [for (final r in state.results) r.match.dish.name];
     final before = state.results.length;
@@ -182,6 +205,7 @@ class AiNotifier extends Notifier<AiState> {
         meal: kitchen.meal,
         fresh: true,
         exclude: shown,
+        combo: combo,
       );
       while (true) {
         if (gen != _generation || state.requestKey != key) return;
@@ -216,9 +240,7 @@ class AiNotifier extends Notifier<AiState> {
     final added = <AiResult>[];
     for (final item in snap.results) {
       final name = normalizeAr(item.suggestion.dish.name);
-      if (seen.add(name)) {
-        added.add(AiResult(DishMatch(item.suggestion.dish, item.suggestion.missing), item.tag));
-      }
+      if (seen.add(name)) added.add(_resultOf(item));
     }
     state = state.copyWith(
       results: added.isEmpty ? null : [...state.results, ...added],
@@ -227,20 +249,19 @@ class AiNotifier extends Notifier<AiState> {
     );
   }
 
-  void _apply(AiJobSnapshot snap, String key, bool open) {
+  void _apply(AiJobSnapshot snap, String key, bool open, bool combo) {
     final kitchen = ref.read(kitchenProvider);
     final catalog = ref.read(catalogProvider);
     bool isSpice(String name) => catalog.groupOf(name) == IngredientCategory.spices;
     // Open mode: nothing was picked, so keep the AI's own order (best for the meal and mood).
-    int score(AiResult r) =>
-        open ? 0 : coverageOf(r.match.dish, kitchen.selected, catalog.staples, isSpice).score;
+    // Full meals: keep the AI's order too, so each meal's dishes stay together.
+    int score(AiResult r) => open || combo
+        ? 0
+        : coverageOf(r.match.dish, kitchen.selected, catalog.staples, isSpice).score;
 
     // Services answer at different times; keep the dish that uses most of what
     // the user picked on top (stable: ties keep the order they arrived in).
-    final arrived = [
-      for (final item in snap.results)
-        AiResult(DishMatch(item.suggestion.dish, item.suggestion.missing), item.tag),
-    ];
+    final arrived = [for (final item in snap.results) _resultOf(item)];
     final indexed = [for (var i = 0; i < arrived.length; i++) (i: i, r: arrived[i], s: score(arrived[i]))]
       ..sort((a, b) => b.s != a.s ? b.s.compareTo(a.s) : a.i.compareTo(b.i));
     final results = [for (final e in indexed) e.r];
@@ -252,6 +273,7 @@ class AiNotifier extends Notifier<AiState> {
         requestKey: key,
         error: snap.error ?? 'المساعد مالقاش اقتراحات مناسبة، جرّب تزوّد مكونات',
         open: open,
+        combo: combo,
         remaining: remaining,
         limitReached: limitReached,
       );
@@ -263,6 +285,7 @@ class AiNotifier extends Notifier<AiState> {
       results: results,
       pending: snap.pending,
       open: open,
+      combo: combo,
       remaining: remaining,
       limitReached: limitReached,
     );
@@ -276,6 +299,7 @@ class AiNotifier extends Notifier<AiState> {
         requestKey: key,
         error: timedOut ? 'المساعد اتأخر قوي، جرّب تاني بعد شوية' : 'حصلت مشكلة',
         open: state.open,
+        combo: state.combo,
         remaining: state.remaining,
         limitReached: state.limitReached,
       );
@@ -295,6 +319,10 @@ Dish? findDish(WidgetRef ref, String id) {
   if (fromCatalog != null) return fromCatalog;
   for (final r in ref.read(aiProvider).results) {
     if (r.match.dish.id == id) return r.match.dish;
+  }
+  // "منيو النهارده" keeps the dishes the user added (AI dishes too).
+  for (final d in ref.read(menuProvider).dishes) {
+    if (d.id == id) return d;
   }
   // "أكلاتي" keeps a copy of every recipe the user cooked.
   for (final c in ref.read(historyProvider).value ?? const <CookedItem>[]) {

@@ -7,6 +7,7 @@ import '../../data/catalog.dart';
 import '../../models/dish.dart';
 import '../../state/ai_state.dart';
 import '../../state/kitchen_state.dart';
+import '../../state/menu_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
@@ -14,10 +15,13 @@ import '../../widgets/dish_image.dart';
 /// "اقتراحات ذكية": new recipes from the local AI model, based on what the
 /// user has. Opening an AI dish uses the same recipe and cook screens.
 class AiScreen extends ConsumerStatefulWidget {
-  const AiScreen({super.key, this.open = false});
+  const AiScreen({super.key, this.open = false, this.combo = false});
 
   /// "اقترح عليّا على طول": no ingredients, the AI chooses for the meal and mood.
   final bool open;
+
+  /// "اقترح منيو كامل": full meals of 2–3 dishes (soup + main + side…).
+  final bool combo;
 
   @override
   ConsumerState<AiScreen> createState() => _AiScreenState();
@@ -28,7 +32,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   void initState() {
     super.initState();
     // Start right away; reuses the last answer if nothing changed.
-    Future.microtask(() => ref.read(aiProvider.notifier).fetch(open: widget.open));
+    Future.microtask(() => ref.read(aiProvider.notifier).fetch(open: widget.open, combo: widget.combo));
   }
 
   @override
@@ -68,7 +72,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                           ],
                         ),
                         Text(
-                          widget.open
+                          widget.combo
+                              ? '${kitchen.meal.label} · ${kitchen.mood.label} · منيو كامل'
+                              : widget.open
                               ? '${kitchen.meal.label} · ${kitchen.mood.label} · من غير مكونات'
                               : '${kitchen.meal.label} · ${kitchen.mood.label} · ${arNum(kitchen.selected.length)} مكونات',
                           style: TextStyle(fontSize: 14, color: p.muted),
@@ -84,18 +90,22 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     // dishes on screen with an error).
                     onTap: ai.status == AiStatus.loading || ai.loadingMore || ai.limitReached
                         ? null
-                        : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
+                        : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open, combo: widget.combo),
                   ),
                 ],
               ),
               const SizedBox(height: 20),
               Expanded(
                 child: ai.results.isNotEmpty
-                    ? ListView.separated(
-                        itemCount: ai.results.length + 1,
+                    ? Builder(builder: (context) {
+                        // Full meals: one card per meal; otherwise one card per dish.
+                        final meals = ai.combo ? groupMeals(ai.results) : const <List<AiResult>>[];
+                        final count = ai.combo ? meals.length : ai.results.length;
+                        return ListView.separated(
+                        itemCount: count + 1,
                         separatorBuilder: (_, __) => const SizedBox(height: 14),
                         itemBuilder: (context, i) {
-                          if (i == ai.results.length) {
+                          if (i == count) {
                             if (ai.status == AiStatus.loading && ai.pending > 0) {
                               return const _StillThinking();
                             }
@@ -111,6 +121,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                               ],
                             );
                           }
+                          if (ai.combo) {
+                            return _MealCard(number: i + 1, dishes: meals[i]);
+                          }
                           final r = ai.results[i];
                           return _AiDishCard(
                             match: r.match,
@@ -120,13 +133,14 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                             onTap: () => context.push('/recipe/${r.match.dish.id}'),
                           );
                         },
-                      )
+                      );
+                      })
                     : switch (ai.status) {
                         AiStatus.error => _ErrorView(
                             message: ai.error ?? 'حصلت مشكلة',
                             onRetry: ai.limitReached
                                 ? null
-                                : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open),
+                                : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open, combo: widget.combo),
                           ),
                         _ => const _Thinking(),
                       },
@@ -324,6 +338,112 @@ class _AiDishCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Full meals: dishes with the same meal number, in the order they came.
+/// Dishes without a number each become their own "meal".
+List<List<AiResult>> groupMeals(List<AiResult> results) {
+  final groups = <Object, List<AiResult>>{};
+  var single = 0;
+  for (final r in results) {
+    final key = r.meal ?? 'single-${single++}';
+    groups.putIfAbsent(key, () => []).add(r);
+  }
+  return groups.values.toList();
+}
+
+/// One suggested full meal: its dishes (with course) and "أضف المنيو كله".
+class _MealCard extends ConsumerWidget {
+  const _MealCard({required this.number, required this.dishes});
+
+  final int number;
+  final List<AiResult> dishes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final menu = ref.watch(menuProvider);
+    final allIn = dishes.every((d) => menu.contains(d.match.dish.id));
+    final minutes = dishes.fold<int>(0, (m, d) => m > d.match.dish.minutes ? m : d.match.dish.minutes);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.restaurant_menu_rounded, color: p.limeText),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('منيو ${arNum(number)}',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: p.text)),
+              ),
+              Text('${arNum(dishes.length)} ${dishes.length == 2 ? 'أكلتين' : 'أكلات'} · حوالي ${arNum(minutes)} د',
+                  style: TextStyle(fontSize: 13, color: p.muted)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final d in dishes) ...[
+            Material(
+              color: d.match.dish.cardColor,
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => context.push('/recipe/${d.match.dish.id}'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (d.course != null)
+                              Text(d.course!,
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFFE8E8EC))),
+                            Text(d.match.dish.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.white)),
+                          ],
+                        ),
+                      ),
+                      if (menu.contains(d.match.dish.id))
+                        const Icon(Icons.check_circle_rounded, color: AppColors.white, size: 20)
+                      else
+                        Text('${arNum(d.match.dish.minutes)} د',
+                            style: const TextStyle(fontSize: 13, color: Color(0xFFE8E8EC))),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 4),
+          PrimaryCta(
+            label: allIn ? 'في منيو النهارده ✓' : 'أضف المنيو كله',
+            icon: allIn ? Icons.restaurant_menu_rounded : Icons.playlist_add_rounded,
+            onTap: allIn
+                ? () => context.push('/menu')
+                : () {
+                    final added = ref
+                        .read(menuProvider.notifier)
+                        .addAll([for (final d in dishes) (d.match.dish, d.course)]);
+                    showSoon(context,
+                        added == 0 ? 'الأكلات دي في المنيو بالفعل' : 'اتضاف ${arNum(added)} لمنيو النهارده 🍽');
+                  },
+          ),
+        ],
       ),
     );
   }

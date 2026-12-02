@@ -11,7 +11,8 @@ import 'package:natbokh_eh/utils/arabic.dart';
 import 'package:natbokh_eh/utils/speech_text.dart';
 import 'package:natbokh_eh/state/history_state.dart';
 import 'package:natbokh_eh/data/countries.dart';
-import 'package:natbokh_eh/services/api_client.dart';
+import 'package:natbokh_eh/features/ai/ai_screen.dart';
+import 'package:natbokh_eh/state/menu_state.dart';
 import 'package:natbokh_eh/services/step_speaker.dart';
 
 void main() {
@@ -365,5 +366,44 @@ void main() {
     expect(SpeechIngredientRecognizer.isNewSegment('لحمه', 'لحمه رز'), isFalse);
     expect(SpeechIngredientRecognizer.isNewSegment('', 'بطاطس'), isFalse);
     expect(SpeechIngredientRecognizer.isNewSegment('لحمه رز', ''), isFalse);
+  });
+
+  group('منيو النهارده', () {
+    Dish dish(String id, String name, List<List<Object>> ings, {int minutes = 30}) => Dish.fromJson({
+          'id': id, 'name': name, 'minutes': minutes, 'moods': ['FAMILY'], 'meals': ['LUNCH'],
+          'ingredients': [for (final i in ings) {'name': i[0], 'qty': i[1], 'unit': i[2]}],
+          'steps': [{'text': 'اطبخ', 'seconds': 0}],
+        });
+
+    test('Ingredients of all dishes are combined', () {
+      final soup = dish('soup', 'شوربة لسان عصفور', [['لسان عصفور', 1, 'كوب'], ['بصل', 1, 'حبة'], ['زيت', 1, 'معلقة']]);
+      final mahshi = dish('mahshi', 'محشي ورق عنب', [['ورق عنب', 0.5, 'كيلو'], ['رز', 2, 'كوب'], ['بصل', 2, 'حبة']]);
+      final meat = dish('meat', 'لحمة مسلوقة', [['لحمة', 1, 'كيلو'], ['بصل', 200, 'جرام']]);
+      final all = combineIngredients([soup, mahshi, meat]);
+      final onion = all.firstWhere((i) => i.name == 'بصل');
+      expect(onion.amounts, [(3.0, 'حبة'), (200.0, 'جرام')]); // same unit added, other unit kept
+      expect(onion.dishes, ['شوربة لسان عصفور', 'محشي ورق عنب', 'لحمة مسلوقة']);
+      expect(all.map((i) => i.name).toList(), ['لسان عصفور', 'بصل', 'زيت', 'ورق عنب', 'رز', 'لحمة']);
+    });
+
+    test('Next dish to cook skips cooked ones', () {
+      final a = dish('a', 'أ', [['رز', 1, 'كوب']], minutes: 20);
+      final b = dish('b', 'ب', [['رز', 1, 'كوب']], minutes: 90);
+      final menu = MenuState(dishes: [a, b], cooked: const {'a'});
+      expect(menu.next?.id, 'b');
+      expect(menu.totalMinutes, 110);
+      expect(MenuState(dishes: [a, b], cooked: const {'a', 'b'}).next, isNull);
+    });
+
+    test('AI full meals are grouped by meal number', () {
+      AiResult r(String id, int? meal) =>
+          AiResult(DishMatch(dish(id, id, [['رز', 1, 'كوب']]), const []), null, meal: meal);
+      final groups = groupMeals([r('soup', 101), r('mahshi', 101), r('molo', 102), r('rice', 102), r('x', null)]);
+      expect(groups.map((g) => g.map((x) => x.match.dish.id).toList()).toList(), [
+        ['soup', 'mahshi'],
+        ['molo', 'rice'],
+        ['x'],
+      ]);
+    });
   });
 }

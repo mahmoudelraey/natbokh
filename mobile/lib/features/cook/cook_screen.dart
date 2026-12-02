@@ -12,6 +12,7 @@ import '../../services/api_client.dart';
 import '../../services/device_id.dart';
 import '../../services/step_speaker.dart';
 import '../../state/history_state.dart';
+import '../../state/menu_state.dart';
 import '../../state/session_state.dart';
 import '../../app/router.dart';
 import '../../utils/arabic.dart';
@@ -19,9 +20,12 @@ import '../../widgets/common.dart';
 
 /// Step-by-step cook mode. Intentionally has NO ads.
 class CookScreen extends ConsumerStatefulWidget {
-  const CookScreen({super.key, required this.dishId});
+  const CookScreen({super.key, required this.dishId, this.menu = false});
 
   final String dishId;
+
+  /// Cooking "منيو النهارده": when this dish is done, the next one opens.
+  final bool menu;
 
   @override
   ConsumerState<CookScreen> createState() => _CookScreenState();
@@ -138,6 +142,26 @@ class _CookScreenState extends ConsumerState<CookScreen> {
         showSoon(context, liked ? 'شكرًا! هنرشّحها لناس أكتر 💚' : 'شكرًا، هنحسّن الاقتراحات');
       }
     }
+    if (!mounted) return;
+
+    // "منيو النهارده": tick this dish and go on to the next one.
+    final menu = ref.read(menuProvider.notifier);
+    menu.markCooked(id);
+    final state = ref.read(menuProvider);
+    if (widget.menu || state.contains(id)) {
+      final next = state.next;
+      if (next != null && widget.menu) {
+        showSoon(context, 'خلصت ${_dish?.name ?? 'الأكلة'} 👏 يلا على ${next.name}');
+        context.pushReplacement('/cook/${next.id}?menu=1');
+        return;
+      }
+      if (next == null && state.dishes.isNotEmpty) {
+        showSoon(context, 'طبخت المنيو كله… بالهنا والشفا 🎉');
+        await menu.clear();
+        if (mounted) context.go('/');
+        return;
+      }
+    }
     if (mounted) context.go('/');
   }
 
@@ -228,13 +252,30 @@ class _CookScreenState extends ConsumerState<CookScreen> {
                     onTap: () => context.pop(),
                   ),
                   Expanded(
-                    child: Text(
-                      dish.name,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          color: p.text),
+                    child: Column(
+                      children: [
+                        Text(
+                          dish.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: p.text),
+                        ),
+                        // "الأكلة ٢ من ٣ في المنيو" while cooking the menu.
+                        if (widget.menu)
+                          Builder(builder: (context) {
+                            final menu = ref.watch(menuProvider);
+                            final i = menu.dishes.indexWhere((d) => d.id == dish.id);
+                            if (i < 0) return const SizedBox.shrink();
+                            return Text(
+                              'الأكلة ${arNum(i + 1)} من ${arNum(menu.dishes.length)} في المنيو',
+                              style: TextStyle(fontSize: 13, color: p.muted),
+                            );
+                          }),
+                      ],
                     ),
                   ),
                   Semantics(
