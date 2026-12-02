@@ -69,10 +69,15 @@ nano .env
 | Variable | Value |
 |---|---|
 | `POSTGRES_PASSWORD` | long random string |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | admin web app login (strong password) |
-| `GROQ_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | AI keys (empty = off) |
+| `SETTINGS_SECRET` | long random string (`openssl rand -base64 32`). Encrypts the API keys in the database. **Set once, never change.** |
+| `ADMIN_PASSWORD` | first start only (stored as a hash; empty = random one in the log) |
 | `HTTP_PORT` / `HTTPS_PORT` | `8081` / `8443` (FieldOps uses 80/443) |
 | `SITE_ADDRESS` | `:80` (port inside the container — keep it) |
+
+Everything else (AI services and their keys, daily limits, voice, admin login, CORS) lives in the
+database: defaults come from Flyway (`V10__seed_settings.sql`), changes are made in the admin's
+**الإعدادات** page and apply without a restart. Old keys left in `.env` (`GROQ_API_KEY`,
+`AZURE_SPEECH_KEY`…) are copied into the database once, then can be deleted.
 
 ## 4. Deploy
 

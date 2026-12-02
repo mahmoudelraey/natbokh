@@ -41,6 +41,11 @@ export const routes: Routes = [
         title: 'أكلات الذكاء الاصطناعي · نطبخ إيه',
       },
       {
+        path: 'settings',
+        loadComponent: () => import('./pages/settings/settings').then((m) => m.SettingsPage),
+        title: 'الإعدادات · نطبخ إيه',
+      },
+      {
         path: 'ingredients',
         loadComponent: () =>
           import('./pages/ingredients/ingredient-list').then((m) => m.IngredientListPage),

@@ -1,6 +1,5 @@
 package sa.natbokh.api.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,18 +10,20 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import sa.natbokh.api.settings.AppSettings;
+import sa.natbokh.api.settings.SettingsService;
 
 /**
  * - Public: everything the mobile app reads (GET /api/v1/...), Swagger, health.
  * - Admin only: /api/v1/admin/** (HTTP Basic, stateless; use HTTPS in production).
  *
- * The admin account comes from app.admin.username / app.admin.password
- * (env ADMIN_USERNAME / ADMIN_PASSWORD).
+ * The admin account lives in the settings (database, admin → الإعدادات). On the first start it is
+ * copied from app.admin.username / app.admin.password (env ADMIN_USERNAME / ADMIN_PASSWORD).
  */
 @Configuration
 @EnableWebSecurity
@@ -55,16 +56,22 @@ public class SecurityConfig {
         };
     }
 
+    /**
+     * The one admin account, read from the settings on every login, so a new username or
+     * password from الإعدادات works at once. The password is stored as a hash.
+     */
     @Bean
-    public UserDetailsService adminUser(
-            @Value("${app.admin.username}") String username,
-            @Value("${app.admin.password}") String password,
-            PasswordEncoder encoder) {
-        return new InMemoryUserDetailsManager(
-                User.withUsername(username)
-                        .password(encoder.encode(password))
-                        .roles("ADMIN")
-                        .build());
+    public UserDetailsService adminUser(SettingsService settings) {
+        return username -> {
+            AppSettings s = settings.current();
+            if (!s.adminUsername().equals(username)) {
+                throw new UsernameNotFoundException("Unknown user");
+            }
+            return User.withUsername(s.adminUsername())
+                    .password(s.adminPasswordHash())
+                    .roles("ADMIN")
+                    .build();
+        };
     }
 
     @Bean

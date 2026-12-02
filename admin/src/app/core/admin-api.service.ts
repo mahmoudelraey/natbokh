@@ -10,6 +10,9 @@ import {
   DishRequest,
   IngredientRequest,
   Stats,
+  AiProviderRequest,
+  SettingsUpdate,
+  SettingsView,
 } from './models';
 
 /**
@@ -83,5 +86,27 @@ export class AdminApi {
 
   deleteAiDish(id: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/ai-dishes/${encodeURIComponent(id)}`);
+  }
+
+  // ---- الإعدادات ----
+
+  settings(): Observable<SettingsView> {
+    return this.http.get<SettingsView>(`${this.base}/settings`);
+  }
+
+  updateSettings(body: SettingsUpdate): Observable<SettingsView> {
+    return this.http.put<SettingsView>(`${this.base}/settings`, body);
+  }
+
+  addProvider(body: AiProviderRequest): Observable<SettingsView> {
+    return this.http.post<SettingsView>(`${this.base}/settings/providers`, body);
+  }
+
+  updateProvider(id: string, body: AiProviderRequest): Observable<SettingsView> {
+    return this.http.put<SettingsView>(`${this.base}/settings/providers/${encodeURIComponent(id)}`, body);
+  }
+
+  deleteProvider(id: string): Observable<SettingsView> {
+    return this.http.delete<SettingsView>(`${this.base}/settings/providers/${encodeURIComponent(id)}`);
   }
 }

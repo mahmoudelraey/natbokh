@@ -5,10 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import sa.natbokh.api.settings.SettingsService;
+
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -24,26 +27,27 @@ public class AiQuotaService {
     static final String LIMIT_MESSAGE = "خلصت اقتراحات الذكاء الاصطناعي بتاعة النهارده، ارجع بكرة ✨";
 
     private final AiQuotaStore store;
-    private final AiQuotaProperties props;
+    /** Read on every request: the admin can change the limits without a restart. */
+    private final Supplier<AiQuotaProperties> settings;
     private final Clock clock;
-    private final ZoneId zone;
 
     @Autowired
-    public AiQuotaService(AiQuotaStore store, AiQuotaProperties props) {
-        this(store, props, Clock.systemUTC());
+    public AiQuotaService(AiQuotaStore store, SettingsService settings) {
+        this(store, () -> settings.current().quota(), Clock.systemUTC());
     }
 
-    AiQuotaService(AiQuotaStore store, AiQuotaProperties props, Clock clock) {
+    AiQuotaService(AiQuotaStore store, Supplier<AiQuotaProperties> settings, Clock clock) {
         this.store = store;
-        this.props = props;
+        this.settings = settings;
         this.clock = clock;
-        ZoneId z;
+    }
+
+    private ZoneId zone() {
         try {
-            z = ZoneId.of(props.zone());
+            return ZoneId.of(settings.get().zone());
         } catch (RuntimeException e) {
-            z = ZoneId.of("Africa/Cairo");
+            return ZoneId.of("Africa/Cairo");
         }
-        this.zone = z;
     }
 
     /** One caller (phone + address) for one request. */
@@ -54,7 +58,7 @@ public class AiQuotaService {
     }
 
     private LocalDate today() {
-        return LocalDate.now(clock.withZone(zone));
+        return LocalDate.now(clock.withZone(zone()));
     }
 
     private final class Gate implements AiSuggestionService.QuotaGate {
@@ -72,6 +76,7 @@ public class AiQuotaService {
             if (ThreadLocalRandom.current().nextInt(200) == 0) {
                 cleanup(day);
             }
+            AiQuotaProperties props = settings.get();
             // Without a device id, the address gets the per-phone limit.
             int deviceLimit = props.deviceDailyLimit();
             if (device != null) {
@@ -108,6 +113,7 @@ public class AiQuotaService {
 
         @Override
         public int remaining() {
+            AiQuotaProperties props = settings.get();
             String key = device != null ? device : address;
             if (key == null) {
                 return props.deviceDailyLimit();

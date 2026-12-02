@@ -25,3 +25,8 @@ backend/config/
 
 # Generated cook-mode voice files (local runs)
 backend/data/
+
+# Android release signing: never commit the upload key or its passwords
+mobile/android/key.properties
+*.jks
+*.keystore

@@ -14,8 +14,9 @@
 
 	handle {
 		root * /srv
+		# Static pages work without ".html" (/privacy -> privacy.html);
 		# Angular routes (/dishes, /ai-dishes…) all load index.html.
-		try_files {path} /index.html
+		try_files {path} {path}.html /index.html
 		file_server
 	}
 

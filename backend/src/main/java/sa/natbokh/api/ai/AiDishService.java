@@ -2,7 +2,9 @@ package sa.natbokh.api.ai;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import sa.natbokh.api.settings.SettingsService;
 import sa.natbokh.api.service.NotFoundException;
 import sa.natbokh.api.web.dto.AiDtos.AdminAiDishDto;
 import sa.natbokh.api.web.dto.AiDtos.FeedbackRequest;
@@ -10,6 +12,7 @@ import sa.natbokh.api.web.dto.AiDtos.FeedbackResult;
 import sa.natbokh.api.web.dto.Dtos.CookStepDto;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Feedback from users who cooked an AI dish, the automatic trust rules, and the
@@ -21,17 +24,24 @@ public class AiDishService {
     private static final Logger log = LoggerFactory.getLogger(AiDishService.class);
 
     private final AiDishStore store;
-    private final AiProperties.Trust trust;
+    /** Read on every vote: the admin can change the trust rules without a restart. */
+    private final Supplier<AiProperties.Trust> trust;
 
-    public AiDishService(AiDishStore store, AiProperties props) {
+    @Autowired
+    public AiDishService(AiDishStore store, SettingsService settings) {
+        this(store, () -> settings.current().trust());
+    }
+
+    AiDishService(AiDishStore store, Supplier<AiProperties.Trust> trust) {
         this.store = store;
-        this.trust = props.trust();
+        this.trust = trust;
     }
 
     public FeedbackResult feedback(String dishId, FeedbackRequest req) {
         AiDishStore.StoredDish dish = store.find(dishId)
                 .orElseThrow(() -> new NotFoundException("الأكلة دي مش محفوظة"));
 
+        AiProperties.Trust trust = this.trust.get();
         int totalStepSeconds = dish.dish().steps() == null ? 0
                 : dish.dish().steps().stream().mapToInt(CookStepDto::seconds).sum();
         boolean valid = AiTrustRules.isRealCompletion(trust, req.completed(), req.seconds(), totalStepSeconds);

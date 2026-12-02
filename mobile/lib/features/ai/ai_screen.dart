@@ -9,6 +9,7 @@ import '../../state/ai_state.dart';
 import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
 import '../../utils/arabic.dart';
+import '../../widgets/ad_banner_slot.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
 
@@ -118,6 +119,8 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                                     onTap: () => ref.read(aiProvider.notifier).loadMore(),
                                   ),
                                 const _Disclaimer(),
+                                // Banner at the end of the list, away from the buttons.
+                                const AdBannerSlot(topPadding: 20),
                               ],
                             );
                           }

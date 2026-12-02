@@ -23,113 +23,17 @@ server:
   port: ${PORT:8080}
 
 app:
-  # Egyptian voice that reads cook-mode steps. Off until AZURE_SPEECH_KEY is set;
-  # each sentence is generated once and saved, so the free quota lasts.
+  # App settings (AI services + keys, daily limits, trust rules, voice, admin login, CORS) are NOT
+  # configured here: they live in the database, seeded by Flyway (db/migration/V10__seed_settings.sql),
+  # and are edited in the admin: الإعدادات. Only what's needed before the database can be read stays here.
+  settings:
+    # Encrypts the API keys stored in the database. Set it once on the server and never
+    # change it (a new value makes the saved keys unreadable; enter them again then).
+    secret: ${SETTINGS_SECRET:}
+    refresh-seconds: 30   # direct SQL edits are picked up this often; admin saves apply at once
   tts:
-    key: ${AZURE_SPEECH_KEY:}
-    region: ${AZURE_SPEECH_REGION:}
-    voice: ${TTS_VOICE:ar-EG-SalmaNeural}
-    rate: ${TTS_RATE:-8%}
-    monthly-char-limit: ${TTS_MONTHLY_CHARS:450000}
+    # Folder for generated voice files (one mp3 per sentence, reused by everyone).
     cache-dir: ${TTS_CACHE_DIR:./data/tts}
-  ai:
-    # Daily AI requests per phone (saved/cached answers don't count) and per network address.
-    quota:
-      device-daily-limit: ${AI_DEVICE_DAILY_LIMIT:10}
-      ip-daily-limit: ${AI_IP_DAILY_LIMIT:40}
-      zone: ${AI_QUOTA_ZONE:Africa/Cairo}
-    # "اقتراحات ذكية": every provider below that is configured and still has free
-    # quota gets the request IN PARALLEL. The app shows each answer as it arrives.
-    # A provider that answers 429 (free limit used up) is skipped until it resets.
-    suggestions-count: ${AI_SUGGESTIONS:5}   # dishes asked from EACH provider
-    max-tokens: ${AI_MAX_TOKENS:1400}       # default answer length cap
-    cache-minutes: 60
-    # Kitchen the AI cooks from. Only EGYPTIAN for now (see ai/Cuisine.java to add more).
-    cuisine: ${AI_CUISINE:EGYPTIAN}
-    # Every AI dish is saved. A saved dish becomes TRUSTED (joins the normal catalog)
-    # after this many devices really cooked it to the end with at least as many 👍 as 👎.
-    # Start at 1 while there are few users; raise it later.
-    trust:
-      completions-to-trust: ${AI_TRUST_COMPLETIONS:1}
-      dislikes-to-reject: ${AI_REJECT_DISLIKES:3}
-      # A completion counts only after max(min-seconds, min-time-fraction × step timers).
-      min-seconds: 60
-      min-time-fraction: 0.5
-    providers:
-      # Groq free tier — fast. Key: https://console.groq.com/keys
-      - id: groq
-        label: Groq
-        type: openai
-        base-url: https://api.groq.com/openai/v1
-        api-key: ${GROQ_API_KEY:}
-        model: ${GROQ_MODEL:openai/gpt-oss-120b}
-        daily-limit: ${GROQ_DAILY_LIMIT:1000}
-        timeout-seconds: 60
-        max-tokens: 4000          # gpt-oss "thinks" first; the thinking counts too
-        extra-body:
-          reasoning_effort: low
-      # Google Gemini free tier — best Arabic. Key: https://aistudio.google.com/apikey
-      # Copy the exact model id from AI Studio if this alias stops working.
-      - id: gemini
-        label: Gemini
-        type: openai
-        base-url: https://generativelanguage.googleapis.com/v1beta/openai
-        api-key: ${GEMINI_API_KEY:}
-        model: ${GEMINI_MODEL:gemini-flash-lite-latest}
-        daily-limit: ${GEMINI_DAILY_LIMIT:500}
-        timeout-seconds: 60
-        max-tokens: 3000
-      # Cloudflare Workers AI — free daily allowance (10,000 "neurons"/day).
-      # Needs your Account ID + an API token with "Workers AI" permission:
-      # https://dash.cloudflare.com/profile/api-tokens
-      - id: cloudflare
-        label: Cloudflare
-        type: openai
-        base-url: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID:}/ai/v1
-        api-key: ${CLOUDFLARE_API_TOKEN:}
-        model: ${CLOUDFLARE_MODEL:@cf/openai/gpt-oss-120b}
-        daily-limit: ${CLOUDFLARE_DAILY_LIMIT:0}
-        timeout-seconds: 60
-        max-tokens: 4000
-        extra-body:
-          reasoning_effort: low
-      # Cerebras — very fast, but NOT free any more ($5 trial credit, then pay-as-you-go,
-      # ~$0.35/$0.75 per 1M tokens). Off unless CEREBRAS_API_KEY is set.
-      - id: cerebras
-        label: Cerebras
-        type: openai
-        base-url: https://api.cerebras.ai/v1
-        api-key: ${CEREBRAS_API_KEY:}
-        model: ${CEREBRAS_MODEL:gpt-oss-120b}
-        daily-limit: ${CEREBRAS_DAILY_LIMIT:300}
-        timeout-seconds: 60
-        max-tokens: 4000
-        extra-body:
-          reasoning_effort: low
-      # Local Ollama — free, unlimited, slow without a GPU. Turn off on the server.
-      - id: ollama
-        label: Ollama
-        type: ollama
-        enabled: ${OLLAMA_ENABLED:true}
-        base-url: ${OLLAMA_URL:http://localhost:11434}
-        model: ${OLLAMA_MODEL:qwen3:4b}
-        timeout-seconds: ${OLLAMA_TIMEOUT:300}
-        max-tokens: ${OLLAMA_MAX_TOKENS:2500}   # 5 dishes don't fit in 1400 tokens
-        max-concurrent: 1
-      # Add more OpenAI-compatible free tiers the same way, e.g. OpenRouter:
-      # - id: openrouter
-      #   label: OpenRouter
-      #   base-url: https://openrouter.ai/api/v1
-      #   api-key: ${OPENROUTER_API_KEY:}
-      #   model: qwen/qwen3-4b:free
-      #   daily-limit: 50
-  admin:
-    # Login for the admin web app. ALWAYS override these outside your machine.
-    username: ${ADMIN_USERNAME:admin}
-    password: ${ADMIN_PASSWORD:natbokh-admin}
-  cors:
-    # Flutter web (random localhost port) and the Angular admin (ng serve, :4200).
-    allowed-origin-patterns: ${CORS_ORIGINS:http://localhost:*,http://127.0.0.1:*}
 
 springdoc:
   swagger-ui:

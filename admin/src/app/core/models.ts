@@ -133,3 +133,75 @@ export interface AdminAiDish {
   createdAt: string;
   dish: Dish;
 }
+
+// ---- الإعدادات (settings stored in the database) ----
+
+export type SettingType = 'INT' | 'DECIMAL' | 'TEXT' | 'CHOICE' | 'LIST' | 'ZONE' | 'SECRET' | 'PASSWORD';
+
+export interface SettingView {
+  key: string;
+  type: SettingType;
+  label: string;
+  help: string | null;
+  min: number | null;
+  max: number | null;
+  choices: string[];
+  /** Null for secrets and passwords (never sent back). */
+  value: string | null;
+  secretSet: boolean;
+  secretHint: string | null;
+  unreadable: boolean;
+}
+
+export interface SettingGroup {
+  id: string;
+  label: string;
+  settings: SettingView[];
+}
+
+export interface AiProviderView {
+  id: string;
+  label: string;
+  type: 'openai' | 'ollama';
+  enabled: boolean;
+  baseUrl: string;
+  apiKeySet: boolean;
+  apiKeyHint: string | null;
+  apiKeyUnreadable: boolean;
+  model: string;
+  timeoutSeconds: number;
+  dailyLimit: number;
+  maxConcurrent: number;
+  maxTokens: number | null;
+  extraBody: Record<string, string>;
+  sortOrder: number;
+}
+
+export interface SettingsView {
+  groups: SettingGroup[];
+  providers: AiProviderView[];
+  secretConfigured: boolean;
+}
+
+export interface SettingsUpdate {
+  values: Record<string, string>;
+  clearSecrets?: string[];
+}
+
+export interface AiProviderRequest {
+  id?: string;
+  label: string;
+  type: string;
+  enabled: boolean;
+  baseUrl: string;
+  /** Empty = keep the saved key. */
+  apiKey?: string;
+  clearApiKey?: boolean;
+  model: string;
+  timeoutSeconds: number;
+  dailyLimit: number;
+  maxConcurrent: number;
+  maxTokens: number | null;
+  extraBody: Record<string, string>;
+  sortOrder?: number;
+}

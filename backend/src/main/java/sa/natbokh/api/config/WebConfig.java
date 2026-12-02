@@ -1,11 +1,10 @@
 package sa.natbokh.api.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import sa.natbokh.api.settings.SettingsService;
 
 import java.util.List;
 
@@ -17,10 +16,28 @@ import java.util.List;
 @Configuration
 public class WebConfig {
 
+    /** Read from the settings on every request, so the admin can change the allowed sites at once. */
     @Bean
-    public CorsConfigurationSource corsConfigurationSource(
-            @Value("${app.cors.allowed-origin-patterns}") List<String> allowedOriginPatterns) {
+    public CorsConfigurationSource corsConfigurationSource(SettingsService settings) {
+        return request -> {
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            if (!path.startsWith("/api/")) {
+                return null;
+            }
+            return build(settings.current().corsOrigins());
+        };
+    }
 
+    private record Built(List<String> origins, CorsConfiguration config) {
+    }
+
+    private volatile Built built;
+
+    private CorsConfiguration build(List<String> allowedOriginPatterns) {
+        Built cached = built;
+        if (cached != null && cached.origins().equals(allowedOriginPatterns)) {
+            return cached.config();
+        }
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOriginPatterns(allowedOriginPatterns);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
@@ -28,9 +45,7 @@ public class WebConfig {
         // needs it allowed here, or the browser blocks the request).
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Device-Id"));
         config.setMaxAge(3600L);
-
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/api/**", config);
-        return source;
+        built = new Built(allowedOriginPatterns, config);
+        return config;
     }
 }

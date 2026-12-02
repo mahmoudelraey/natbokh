@@ -6,12 +6,16 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import sa.natbokh.api.domain.Meal;
 import sa.natbokh.api.domain.Mood;
 import sa.natbokh.api.service.CatalogService;
 import sa.natbokh.api.service.NotFoundException;
 import sa.natbokh.api.service.SuggestionRanker;
+import sa.natbokh.api.settings.AppSettings;
+import sa.natbokh.api.settings.SettingsChangedEvent;
+import sa.natbokh.api.settings.SettingsService;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 import sa.natbokh.api.web.dto.Dtos.DishIngredientDto;
 import sa.natbokh.api.web.dto.Dtos.SuggestionDto;
@@ -65,14 +69,18 @@ public class AiSuggestionService {
     /** New AI dishes must use at least this many (the model sometimes ignores the list). */
     static final int MIN_MAIN_AI = 1;
 
-    private final List<ProviderSlot> slots;
+    // Changed by the admin (الإعدادات) without a restart: see apply().
+    private volatile List<ProviderSlot> slots;
+    private volatile int count;
+    private volatile Cuisine cuisine;
+    private volatile String systemPrompt;
+    private volatile Duration cacheTtl;
+    /** Each provider's settings and slot, so unchanged providers keep today's count and pauses. */
+    private final Map<String, SlotEntry> slotById = new ConcurrentHashMap<>();
+
     private final CatalogService catalog;
     private final AiDishStore store;
     private final ObjectMapper json;
-    private final int count;
-    private final Cuisine cuisine;
-    private final String systemPrompt;
-    private final Duration cacheTtl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<String, AiJob> jobs = new ConcurrentHashMap<>();
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
@@ -80,41 +88,75 @@ public class AiSuggestionService {
     private record Cached(Instant at, AiJob.Snapshot value) {
     }
 
+    private record SlotEntry(AiProperties.Provider config, int maxTokens, ProviderSlot slot) {
+    }
+
     @Autowired
-    public AiSuggestionService(AiProperties props, CatalogService catalog, ObjectMapper json, AiDishStore store) {
-        this(buildSlots(props, json), catalog, json, store, props.suggestionsCount(), props.cacheMinutes(),
-                Cuisine.of(props.cuisine()));
+    public AiSuggestionService(SettingsService settings, CatalogService catalog, ObjectMapper json,
+                               AiDishStore store) {
+        this.catalog = catalog;
+        this.store = store;
+        this.json = json;
+        apply(settings.current());
     }
 
     AiSuggestionService(List<ProviderSlot> slots, CatalogService catalog, ObjectMapper json, AiDishStore store,
                         int count, long cacheMinutes, Cuisine cuisine) {
-        this.cuisine = cuisine;
-        this.systemPrompt = cuisine.systemPrompt();
-        this.slots = List.copyOf(slots);
         this.catalog = catalog;
         this.store = store;
         this.json = json;
-        this.count = Math.max(1, count);
-        this.cacheTtl = Duration.ofMinutes(cacheMinutes);
-        log.info("AI providers: {}", this.slots.stream()
-                .map(s -> s.provider().id() + "(" + s.provider().model() + ", "
-                        + (s.provider().isConfigured() ? "on" : "off") + ")")
+        this.slots = List.copyOf(slots);
+        setGeneral(count, cacheMinutes, cuisine);
+    }
+
+    /** The admin saved settings: rebuild only what changed. */
+    @EventListener
+    public void onSettingsChanged(SettingsChangedEvent e) {
+        if (!e.after().sameAi(e.before())) {
+            apply(e.after());
+        }
+    }
+
+    synchronized void apply(AppSettings s) {
+        Cuisine before = cuisine;
+        List<ProviderSlot> out = new ArrayList<>();
+        Map<String, SlotEntry> next = new LinkedHashMap<>();
+        for (AiProperties.Provider p : s.providers()) {
+            if (p.id() == null || p.id().isBlank()) { // turned-off services stay listed (status page)
+                continue;
+            }
+            int maxTokens = p.maxTokens() != null && p.maxTokens() > 0 ? p.maxTokens() : s.maxTokens();
+            SlotEntry old = slotById.get(p.id());
+            SlotEntry entry = old != null && old.config().equals(p) && old.maxTokens() == maxTokens ? old
+                    : new SlotEntry(p, maxTokens, newSlot(p, maxTokens));
+            next.put(p.id(), entry);
+            out.add(entry.slot());
+        }
+        slotById.clear();
+        slotById.putAll(next);
+        slots = List.copyOf(out);
+        setGeneral(s.suggestionsCount(), s.cacheMinutes(), Cuisine.of(s.cuisine()));
+        if (before != null) {
+            cache.clear(); // old answers came from the old services or cuisine
+        }
+        log.info("AI providers: {}", slots.stream()
+                .map(x -> x.provider().id() + "(" + x.provider().model() + ", "
+                        + (x.provider().isConfigured() ? "on" : "off") + ")")
                 .collect(Collectors.joining(", ")));
     }
 
-    private static List<ProviderSlot> buildSlots(AiProperties props, ObjectMapper json) {
-        List<ProviderSlot> out = new ArrayList<>();
-        for (AiProperties.Provider p : props.providers()) {
-            if (p.id() == null || p.id().isBlank()) {
-                continue;
-            }
-            AiProvider provider = "ollama".equalsIgnoreCase(p.type())
-                    ? new OllamaClient(p, json)
-                    : new OpenAiCompatibleProvider(p, json);
-            int maxTokens = p.maxTokens() != null && p.maxTokens() > 0 ? p.maxTokens() : props.maxTokens();
-            out.add(new ProviderSlot(provider, p.dailyLimit(), p.maxConcurrent(), maxTokens, Clock.systemUTC()));
-        }
-        return out;
+    private ProviderSlot newSlot(AiProperties.Provider p, int maxTokens) {
+        AiProvider provider = "ollama".equalsIgnoreCase(p.type())
+                ? new OllamaClient(p, json)
+                : new OpenAiCompatibleProvider(p, json);
+        return new ProviderSlot(provider, p.dailyLimit(), p.maxConcurrent(), maxTokens, Clock.systemUTC());
+    }
+
+    private void setGeneral(int count, long cacheMinutes, Cuisine cuisine) {
+        this.cuisine = cuisine;
+        this.systemPrompt = cuisine.systemPrompt();
+        this.count = Math.max(1, count);
+        this.cacheTtl = Duration.ofMinutes(Math.max(0, cacheMinutes));
     }
 
     @PreDestroy
@@ -277,8 +319,9 @@ public class AiSuggestionService {
         }
 
         // 2) Every provider that still has free quota, in parallel.
+        List<ProviderSlot> all = slots;
         List<ProviderSlot> chosen = new ArrayList<>();
-        for (ProviderSlot s : slots) {
+        for (ProviderSlot s : all) {
             if (s.tryAcquire()) {
                 chosen.add(s);
             }
@@ -331,7 +374,9 @@ public class AiSuggestionService {
         remember(job, remaining, false);
 
         for (ProviderSlot slot : chosen) {
-            executor.submit(() -> run(slot, job, ctx, prompt, have, request, seed, key, open, excluded, combo));
+            int index = all.indexOf(slot);
+            executor.submit(() -> run(slot, index, job, ctx, prompt, have, request, seed, key, open, excluded,
+                    combo));
         }
         return job;
     }
@@ -386,7 +431,7 @@ public class AiSuggestionService {
         return out.stream().filter(java.util.Objects::nonNull).toList();
     }
 
-    private void run(ProviderSlot slot, AiJob job, AiMapperContext ctx, String prompt, Set<String> have,
+    private void run(ProviderSlot slot, int index, AiJob job, AiMapperContext ctx, String prompt, Set<String> have,
                      SuggestionRequest request, String seed, String key, boolean open, Set<String> excluded,
                      boolean combo) {
         AiProvider p = slot.provider();
@@ -399,12 +444,12 @@ public class AiSuggestionService {
             long ms = System.currentTimeMillis() - started;
             List<AiRecipe.Dish> raw = parse(p, answer);
             if (combo) {
-                rememberCourses(job, raw, slots.indexOf(slot));
+                rememberCourses(job, raw, index);
             }
             List<SuggestionDto> mapped = ctx.mapper().toSuggestions(
                     // Ids must not reveal the provider: use its position, not its name.
                     raw, new HashSet<>(have), request.mood(), request.meal(),
-                    seed + "p" + slots.indexOf(slot));
+                    seed + "p" + index);
             Set<String> staples = ctx.mapper().staples();
             Set<String> spices = ctx.mapper().spices();
             int required = SuggestionRanker.requiredMain(have, staples, spices, MIN_MAIN_AI);

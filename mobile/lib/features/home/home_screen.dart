@@ -11,7 +11,6 @@ import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
-import '../../widgets/ad_banner_slot.dart';
 import '../../widgets/common.dart';
 
 /// Home: "نتعشى إيه النهارده؟" — warm kitchen scene, meal, how to add
@@ -235,7 +234,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                         ],
                       ),
-                      const AdBannerSlot(),
                     ],
                   ),
                 ),

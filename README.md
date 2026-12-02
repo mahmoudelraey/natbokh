@@ -9,9 +9,10 @@ natbokh/
 
 ## Run everything locally
 
-Optional, for ✨ AI suggestions (all free): set `GROQ_API_KEY` and/or `GEMINI_API_KEY`
-before starting the API, and/or run Ollama locally (`ollama pull qwen3:8b`).
-They are asked in parallel; see `backend/README.md`.
+Optional, for ✨ AI suggestions (all free): add a Groq and/or Gemini key in the admin →
+الإعدادات, and/or turn on Ollama there and run it locally (`ollama pull qwen3:4b`).
+They are asked in parallel; see `backend/README.md`. All settings live in the database
+(seeded by Flyway), not in properties files.
 
 ```powershell
 # 1) Database + API

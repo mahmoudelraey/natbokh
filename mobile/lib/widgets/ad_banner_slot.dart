@@ -1,46 +1,96 @@
 import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-import '../app/theme.dart';
+import '../services/ads.dart';
 
-/// Turn on to see where the AdMob banners will go.
-/// Off by default so the screens match the final design.
-const bool kShowAdPlaceholders = false;
+/// An AdMob banner as wide as the screen (anchored adaptive). Shows nothing
+/// until an ad has loaded, on web, or when ads can't be shown, so the layout
+/// never has an empty box.
+class AdBannerSlot extends StatefulWidget {
+  const AdBannerSlot({super.key, this.topPadding = 16});
 
-/// Placeholder for a 320x50 AdMob banner.
-///
-/// To go live:
-///   1. flutter pub add google_mobile_ads
-///   2. Add your AdMob App ID to AndroidManifest.xml and Info.plist
-///   3. Call MobileAds.instance.initialize() in main()
-///   4. Replace this widget's body with an AdWidget(ad: bannerAd)
-///      using a BannerAd(size: AdSize.banner, adUnitId: ...).
-/// Use Google's test ad unit IDs while developing.
-class AdBannerSlot extends StatelessWidget {
-  const AdBannerSlot({super.key});
+  /// Space above the banner, so it never sits right under a button
+  /// (AdMob counts ads next to buttons as "accidental clicks").
+  final double topPadding;
+
+  @override
+  State<AdBannerSlot> createState() => _AdBannerSlotState();
+}
+
+class _AdBannerSlotState extends State<AdBannerSlot> {
+  BannerAd? _ad;
+  AdSize? _size;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Ads.ready.addListener(_onReady);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _load();
+  }
+
+  void _onReady() => _load();
+
+  Future<void> _load() async {
+    if (!Ads.supported || !Ads.ready.value || _ad != null || _loading || !mounted) return;
+    _loading = true;
+    // Screens have about 20px padding on each side.
+    final width = (MediaQuery.sizeOf(context).width - 40).truncate();
+    final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(width);
+    if (!mounted || size == null) {
+      _loading = false;
+      return;
+    }
+    final ad = BannerAd(
+      adUnitId: Ads.bannerUnitId,
+      size: size,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (ad) {
+          if (!mounted) {
+            ad.dispose();
+            return;
+          }
+          setState(() {
+            _ad = ad as BannerAd;
+            _size = size;
+          });
+        },
+        onAdFailedToLoad: (ad, error) {
+          ad.dispose();
+          _loading = false; // try again next time the screen opens
+        },
+      ),
+    );
+    await ad.load();
+  }
+
+  @override
+  void dispose() {
+    Ads.ready.removeListener(_onReady);
+    _ad?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (!kShowAdPlaceholders) return const SizedBox.shrink();
-
-    final p = context.palette;
+    final ad = _ad;
+    final size = _size;
+    if (ad == null || size == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: EdgeInsets.only(top: widget.topPadding),
       child: Semantics(
-        label: 'مساحة إعلان',
+        label: 'إعلان',
         child: Center(
-          child: Container(
-            width: 320,
-            height: 50,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.borderStrong),
-            ),
-            child: Text(
-              'إعلان · بانر AdMob · 320×50',
-              style: TextStyle(fontSize: 12, color: p.muted),
-            ),
+          child: SizedBox(
+            width: size.width.toDouble(),
+            height: size.height.toDouble(),
+            child: AdWidget(ad: ad),
           ),
         ),
       ),

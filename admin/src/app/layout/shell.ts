@@ -122,6 +122,7 @@ export class Shell {
     { link: '/dishes', icon: 'restaurant_menu', label: 'الأكلات' },
     { link: '/ai-dishes', icon: 'auto_awesome', label: 'أكلات الذكاء الاصطناعي' },
     { link: '/ingredients', icon: 'egg_alt', label: 'المكونات' },
+    { link: '/settings', icon: 'settings', label: 'الإعدادات' },
   ];
 
   protected readonly title = computed(() => this.auth.username());

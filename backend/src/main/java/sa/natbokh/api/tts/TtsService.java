@@ -3,11 +3,14 @@ package sa.natbokh.api.tts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import sa.natbokh.api.ai.AiDishStatus;
 import sa.natbokh.api.ai.AiDishStore;
 import sa.natbokh.api.service.CatalogService;
 import sa.natbokh.api.service.NotFoundException;
+import sa.natbokh.api.settings.SettingsChangedEvent;
+import sa.natbokh.api.settings.SettingsService;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 
 import java.io.IOException;
@@ -24,6 +27,7 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -41,8 +45,9 @@ public class TtsService {
     private static final Logger log = LoggerFactory.getLogger(TtsService.class);
     private static final Duration PAUSE_AFTER_ERROR = Duration.ofMinutes(30);
 
-    private final TtsProperties props;
-    private final TtsEngine engine;
+    // Replaced when the admin changes the voice settings (no restart needed).
+    private volatile TtsProperties props;
+    private volatile TtsEngine engine;
     private final CatalogService catalog;
     private final AiDishStore aiDishes;
     private final Path dir;
@@ -54,8 +59,30 @@ public class TtsService {
     private Instant pausedUntil = Instant.EPOCH;
 
     @Autowired
-    public TtsService(TtsProperties props, CatalogService catalog, AiDishStore aiDishes) {
-        this(props, props.isConfigured() ? new AzureTtsClient(props) : null, catalog, aiDishes, Clock.systemUTC());
+    public TtsService(SettingsService settings, CatalogService catalog, AiDishStore aiDishes) {
+        this(settings.current().tts(), engineFor(settings.current().tts()), catalog, aiDishes, Clock.systemUTC());
+    }
+
+    private static TtsEngine engineFor(TtsProperties props) {
+        return props.isConfigured() ? new AzureTtsClient(props) : null;
+    }
+
+    /** New key, region, voice or budget from the admin: used from the next sentence on. */
+    @EventListener
+    public synchronized void onSettingsChanged(SettingsChangedEvent e) {
+        TtsProperties next = e.after().tts();
+        if (next.equals(props)) {
+            return;
+        }
+        boolean engineChanged = !Objects.equals(next.key(), props.key()) || !Objects.equals(next.region(), props.region())
+                || next.timeoutSeconds() != props.timeoutSeconds();
+        props = next;
+        if (engineChanged) {
+            engine = engineFor(next);
+            pausedUntil = Instant.EPOCH; // a new key gets a fresh chance
+        }
+        log.info("Server voice: {}", engine == null ? "off, phones use their own voice"
+                : next.voice() + " in " + next.region() + ", " + next.monthlyCharLimit() + " chars/month");
     }
 
     TtsService(TtsProperties props, TtsEngine engine, CatalogService catalog, AiDishStore aiDishes, Clock clock) {
@@ -118,10 +145,14 @@ public class TtsService {
                 if (saved.isPresent()) {
                     return saved.get();
                 }
+                TtsEngine voice = engine;
                 reserve(text.length());
                 byte[] mp3;
                 try {
-                    mp3 = engine.synthesize(text);
+                    if (voice == null) {
+                        throw new TtsUnavailableException("not configured");
+                    }
+                    mp3 = voice.synthesize(text);
                 } catch (TtsUnavailableException e) {
                     refund(text.length());
                     pause(e.getMessage());

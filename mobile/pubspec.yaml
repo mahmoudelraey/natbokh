@@ -20,6 +20,8 @@ dependencies:
   speech_to_text: any
   flutter_tts: any
   audioplayers: any
+  # Google AdMob banners (test ads until real ids are given at build time).
+  google_mobile_ads: any
 
 dev_dependencies:
   flutter_test:

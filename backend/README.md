@@ -86,26 +86,11 @@ A provider is used only when it is configured (has a key / is enabled). When one
 **429** (free limit used up), it is paused (Retry-After, or 1 hour for daily limits) and
 skipped until then. `daily-limit` also stops it before the provider's own limit.
 
-Locally, put the keys in `backend/config/application.properties` (git-ignored, never in Docker;
-Spring Boot reads `./config/` automatically when you run from `backend/`):
+Keys, models and limits are set in the admin → **الإعدادات** → خدمات الذكاء الاصطناعي (stored in the
+`ai_provider` table, keys encrypted). Ollama is seeded turned off; turn it on there for local
+development.
 
-```properties
-GROQ_API_KEY=gsk_...
-GEMINI_API_KEY=...
-CLOUDFLARE_ACCOUNT_ID=...
-CLOUDFLARE_API_TOKEN=...
-```
-
-or set them as environment variables:
-
-```powershell
-$env:GROQ_API_KEY="gsk_..."
-$env:GEMINI_API_KEY="AIza..."
-# optional: $env:OLLAMA_ENABLED="false"   (always turn Ollama off on a server)
-mvn spring-boot:run
-```
-
-Check the providers (admin login): `curl -u admin:natbokh-admin http://localhost:8080/api/v1/admin/ai/status`
+Check the providers (admin login): `curl -u admin:<password> http://localhost:8080/api/v1/admin/ai/status`
 — each provider shows `ready` or a `reason`. The public `/api/v1/ai/status` only says `{"available": true}`:
 the app never sees which AI services or models we use (job results carry `source: ai|saved|trusted`,
 and dish ids don't contain provider names).
@@ -142,22 +127,15 @@ answers; a dish with a name we already have is merged (one id for everyone).
   `POST /api/v1/ai/dishes/{id}/feedback` `{deviceId, completed, seconds, liked}`.
   A completion counts only after `max(60 s, half the step timers)`; each device counts once.
 - **Rules** (`AiTrustRules`, unit-tested): `PENDING → TRUSTED` after
-  `AI_TRUST_COMPLETIONS` (default 1) real completions with 👍 ≥ 👎;
-  `→ REJECTED` after `AI_REJECT_DISLIKES` (default 3) 👎 that outnumber 👍.
+  `trust.completions-to-trust` (default 1) real completions with 👍 ≥ 👎;
+  `→ REJECTED` after `trust.dislikes-to-reject` (default 3) 👎 that outnumber 👍.
   TRUSTED dishes appear in `/api/v1/dishes` like your own dishes.
 - **Admin:** `GET /api/v1/admin/ai-dishes?status=`, `PATCH …/{id}/status`, `DELETE …/{id}`.
   A status chosen by the admin is locked; `PENDING` hands it back to the rules.
 
-Add another free provider by copying a block under `app.ai.providers` in
-`application.yml` (an OpenRouter example is there, commented out).
-
-Settings (env vars): `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_DAILY_LIMIT`, `GEMINI_API_KEY`,
-`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_MODEL`, `CEREBRAS_API_KEY`, `CEREBRAS_MODEL`,
-`GEMINI_MODEL`, `GEMINI_DAILY_LIMIT`, `OLLAMA_ENABLED`, `OLLAMA_URL`, `OLLAMA_MODEL`,
-`OLLAMA_TIMEOUT`, `AI_SUGGESTIONS` (dishes per provider, 5), `AI_MAX_TOKENS` (1400), `OLLAMA_MAX_TOKENS` (2500).
-
-Free model IDs change: if a provider starts failing with 404, copy the current model id
-from its console into the `*_MODEL` env var.
+Add another free OpenAI-compatible provider (e.g. OpenRouter) from the admin's الإعدادات page.
+Free model IDs change: if a provider starts failing with 404, copy the current model id from
+its console into the service's model field.
 
 ## Database
 
@@ -174,14 +152,25 @@ Flyway migrations in `src/main/resources/db/migration`:
 To add a dish, add a new migration (`V3__more_dishes.sql`). Never edit a migration
 that has already run.
 
-## Configuration (env vars)
+## Configuration
+
+App settings (AI services + keys, limits, trust rules, voice, admin login, CORS) are **not** in
+properties files. They live in the database (tables `app_setting`, `ai_provider`), with defaults
+seeded by Flyway (`db/migration/V10__seed_settings.sql`), and are edited in the admin →
+**الإعدادات**; changes apply without a restart. API keys are typed there and stored encrypted with
+`SETTINGS_SECRET`; the admin password is hashed.
+
+Only what's needed before the database can be read is configured with env vars:
 
 | Variable | Default |
 |---|---|
 | `DB_URL` | `jdbc:postgresql://localhost:5433/natbokh` |
 | `DB_USER` / `DB_PASSWORD` | `natbokh` / `natbokh` |
 | `PORT` | `8080` |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `natbokh-admin` |
-| `GROQ_API_KEY` / `GEMINI_API_KEY` | empty (provider off) |
-| `OLLAMA_ENABLED` / `OLLAMA_URL` / `OLLAMA_MODEL` | `true` / `http://localhost:11434` / `qwen3:4b` |
-| `CORS_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` |
+| `SETTINGS_SECRET` | empty (development key; always set it on a server) |
+| `ADMIN_PASSWORD` | first start only; empty = random password printed in the log |
+| `TTS_CACHE_DIR` | `./data/tts` |
+
+Moving over from the old setup: keys still in env vars or `config/application.properties`
+(`GROQ_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, `CEREBRAS_API_KEY`,
+`AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION`) are copied into the database once on the first start.

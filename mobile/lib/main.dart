@@ -5,10 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/router.dart';
 import 'app/theme.dart';
+import 'services/ads.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ProviderScope(child: NatbokhApp()));
+  // Ads start in the background (consent message first, where required).
+  Ads.init();
 }
 
 class NatbokhApp extends ConsumerWidget {
