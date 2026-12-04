@@ -43,18 +43,23 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      # Flutter's own build tooling looks for Kotlin only on the Gradle Plugin Portal;
+      # when the portal can't serve a version, the build fails. Let every Gradle
+      # build (Flutter's included one too) also use Maven Central and Google.
       - name: Let Gradle use Maven Central
         run: |
           mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/repositories.gradle <<'EOF'
-          beforeSettings { settings ->
-              settings.pluginManagement.repositories {
-                  mavenCentral()
-                  google()
-                  gradlePluginPortal()
-              }
-          }
-          EOF  
+          printf '%s\n' \
+            'beforeSettings { settings ->' \
+            '    settings.pluginManagement.repositories {' \
+            '        mavenCentral()' \
+            '        google()' \
+            '        gradlePluginPortal()' \
+            '    }' \
+            '}' > ~/.gradle/init.d/repositories.gradle
+          cat ~/.gradle/init.d/repositories.gradle
+
       - name: Get packages
         run: flutter pub get
 
