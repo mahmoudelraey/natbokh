@@ -30,3 +30,7 @@ backend/data/
 mobile/android/key.properties
 *.jks
 *.keystore
+
+# Upload key folder (keystore + its base64 copy): never commit
+keys/
+*.b64
