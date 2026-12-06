@@ -18,7 +18,7 @@ on:
       api_url:
         description: "Backend URL the app should use"
         required: false
-        default: "http://178.128.16.42:8081"
+        default: "https://natbokh.duckdns.org"
 
 concurrency:
   group: android-${{ github.ref }}
@@ -32,7 +32,7 @@ jobs:
       run:
         working-directory: mobile
     env:
-      API_URL: ${{ inputs.api_url || vars.API_URL || 'http://178.128.16.42:8081' }}
+      API_URL: ${{ inputs.api_url || vars.API_URL || 'https://natbokh.duckdns.org' }}
       ADMOB_APP_ID: ${{ vars.ADMOB_APP_ID }}
       ADMOB_BANNER_ANDROID: ${{ vars.ADMOB_BANNER_ANDROID }}
 
