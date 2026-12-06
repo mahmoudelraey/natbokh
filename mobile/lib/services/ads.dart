@@ -40,6 +40,11 @@ class Ads {
       // Never keep ads waiting forever on the consent service.
       await _askConsentIfRequired().timeout(const Duration(seconds: 10), onTimeout: () {});
       if (await ConsentInformation.instance.canRequestAds()) {
+        // Family-safe ads only: "G" = suitable for general audiences (no dating,
+        // suggestive or mature ads). Set before the SDK loads any ad.
+        await MobileAds.instance.updateRequestConfiguration(
+          RequestConfiguration(maxAdContentRating: MaxAdContentRating.g),
+        );
         await MobileAds.instance.initialize();
         ready.value = true;
       }

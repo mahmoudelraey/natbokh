@@ -5,6 +5,17 @@
 # SITE_ADDRESS (deploy/.env):
 #   ":80"          -> plain http://<server-ip>  (no domain yet)
 #   "natbokh.com"  -> automatic HTTPS from Let's Encrypt (point the domain's A record here first)
+#
+# On the shared Droplet, FieldOps' Caddy owns ports 80/443 and forwards the natbokh domain
+# to this container on port 8081; keep SITE_ADDRESS=":80" here (HTTPS is done in front).
+{
+	servers {
+		# A proxy in front of us (FieldOps' Caddy, which serves the domain with HTTPS) passes
+		# the real client IP in X-Forwarded-For. Keep it instead of replacing it with its IP.
+		trusted_proxies static private_ranges
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 

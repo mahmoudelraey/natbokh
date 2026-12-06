@@ -21,6 +21,10 @@ spring:
 
 server:
   port: ${PORT:8080}
+  # Behind Caddy: take the real client IP from X-Forwarded-For (trusted only from private
+  # addresses, i.e. our own proxies). Without this every user looks like Caddy's IP and
+  # shares one daily AI limit and one login limit.
+  forward-headers-strategy: native
 
 app:
   # App settings (AI services + keys, daily limits, trust rules, voice, admin login, CORS) are NOT
