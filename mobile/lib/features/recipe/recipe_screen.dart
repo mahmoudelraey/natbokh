@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,9 +18,8 @@ import '../../state/menu_state.dart';
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
-import '../../widgets/app_image.dart';
+import '../../widgets/dish_image.dart';
 import '../../widgets/common.dart';
-import '../../widgets/plate_illustration.dart';
 
 class RecipeScreen extends ConsumerStatefulWidget {
   const RecipeScreen({super.key, required this.dishId});
@@ -30,7 +31,10 @@ class RecipeScreen extends ConsumerStatefulWidget {
 }
 
 class _RecipeScreenState extends ConsumerState<RecipeScreen> {
-  static const _heroHeight = 330.0;
+  static const _heroHeight = 390.0;
+
+  /// How far the white sheet slides over the photo.
+  static const _overlap = 26.0;
 
   int? _servings;
 
@@ -72,7 +76,7 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
             left: 0,
             right: 0,
             height: _heroHeight + top,
-            child: _Hero(dish: dish),
+            child: _Hero(dish: dish, match: match, bottomInset: _overlap),
           ),
           PositionedDirectional(
             top: top + 14,
@@ -98,12 +102,12 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
             ),
           ),
           Positioned.fill(
-            top: _heroHeight + top - 40,
+            top: _heroHeight + top - _overlap,
             child: Container(
               decoration: BoxDecoration(
                 color: p.bg,
                 borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(40)),
+                    const BorderRadius.vertical(top: Radius.circular(28)),
                 border: Border(top: BorderSide(color: p.border)),
               ),
               child: SafeArea(
@@ -112,17 +116,16 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                   children: [
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(22, 28, 22, 12),
+                        padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _TitleRow(dish: dish, match: match),
+                            // (Name and "what's missing" are on the photo.)
                             // Trusted AI dishes are in the catalog: no warning.
                             if (isAiDish(dish.id) && catalog.dishById(dish.id) == null) ...[
-                              const SizedBox(height: 14),
                               const _AiNotice(),
+                              const SizedBox(height: 18),
                             ],
-                            const SizedBox(height: 22),
                             _StatsRow(
                               dish: dish,
                               servings: servings,
@@ -134,9 +137,12 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                               children: [
                                 Text('المكونات',
                                     style: TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w700,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
                                         color: p.text)),
+                                const SizedBox(width: 6),
+                                Text('(${arNum(dish.ingredients.length)})',
+                                    style: TextStyle(fontSize: 15, color: p.muted)),
                                 const Spacer(),
                                 if (match.missing.isNotEmpty)
                                   _SharePill(
@@ -147,10 +153,17 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                             const SizedBox(height: 14),
                             // One ingredient per row: names and quantities like
                             // "١ معلقة صغيرة" always have room.
-                            Column(
+                            Container(
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Column(
                               children: [
                                 for (final i in dish.ingredients) ...[
-                                  if (i != dish.ingredients.first) const SizedBox(height: 10),
+                                  if (i != dish.ingredients.first)
+                                    Divider(height: 1, thickness: 1, indent: 14, endIndent: 14, color: p.border),
                                   _IngredientTile(
                                     ingredient: i,
                                     qty: i.qty * factor,
@@ -162,6 +175,7 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                                   ),
                                 ],
                               ],
+                              ),
                             ),
                             if (match.assumed.isNotEmpty) ...[
                               const SizedBox(height: 12),
@@ -175,13 +189,21 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                       padding: const EdgeInsets.fromLTRB(22, 4, 22, 14),
                       child: Column(
                         children: [
-                          PrimaryCta(
-                            label: 'يلا نبدأ الطبخ',
-                            icon: Icons.soup_kitchen_outlined,
-                            onTap: () => context.push('/cook/${dish.id}'),
+                          // Like the dish cards: the main action + a round "add to menu".
+                          Row(
+                            children: [
+                              Expanded(
+                                child: PrimaryCta(
+                                  compact: true,
+                                  label: 'يلا نبدأ الطبخ',
+                                  icon: Icons.soup_kitchen_outlined,
+                                  onTap: () => context.push('/cook/${dish.id}'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              _AddToMenuButton(dish: dish),
+                            ],
                           ),
-                          const SizedBox(height: 10),
-                          _AddToMenuButton(dish: dish),
                           const SizedBox(height: 4),
                           _SkipStepsButton(dish: dish),
                           const AdBannerSlot(),
@@ -216,7 +238,8 @@ class _SkipStepsButtonState extends ConsumerState<_SkipStepsButton> {
   Future<void> _save() async {
     if (_busy) return;
     if (ref.read(sessionProvider) == null) {
-      ref.read(menuProvider.notifier).markCooked(widget.dish.id);
+      // Counted on "الأكتر طبخاً النهارده" in the background; "وصفاتي" needs a login.
+      unawaited(saveCooked(ProviderScope.containerOf(context, listen: false), widget.dish));
       showLoginToSave(context);
       return;
     }
@@ -262,6 +285,7 @@ class _SkipStepsButtonState extends ConsumerState<_SkipStepsButton> {
 }
 
 /// "أضف لمنيو النهارده" / "في المنيو ✓": cook several dishes for the same meal.
+/// Round orange "add to today's menu" button (same as on the dish cards).
 class _AddToMenuButton extends ConsumerWidget {
   const _AddToMenuButton({required this.dish});
 
@@ -269,68 +293,53 @@ class _AddToMenuButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.palette;
-    final menu = ref.watch(menuProvider);
-    final inMenu = menu.contains(dish.id);
-    final radius = BorderRadius.circular(28);
-    return Row(
-      children: [
-        Expanded(
-          child: Material(
-            color: inMenu ? p.limeTint : p.surface,
-            borderRadius: radius,
-            child: InkWell(
-              borderRadius: radius,
-              onTap: () {
-                ref.read(menuProvider.notifier).toggle(dish);
-                showSoon(context, inMenu ? 'اتشالت من منيو النهارده' : 'اتضافت لمنيو النهارده 🍽');
-              },
-              child: Container(
-                height: 50,
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(color: AppColors.green.withValues(alpha: inMenu ? 0.9 : 0.5), width: 1.4),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(inMenu ? Icons.check_circle_rounded : Icons.playlist_add_rounded,
-                        size: 22, color: inMenu ? AppColors.green : p.text),
-                    const SizedBox(width: 8),
-                    Text(inMenu ? 'في منيو النهارده' : 'أضف لمنيو النهارده',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
-                  ],
-                ),
+    final inMenu = ref.watch(menuProvider).contains(dish.id);
+    final label = inMenu ? 'في منيو النهارده، دوس عشان تشيلها' : 'أضف لمنيو النهارده';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: inMenu ? AppColors.cook : AppColors.menu,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () {
+              ref.read(menuProvider.notifier).toggle(dish);
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  content: Text(inMenu ? 'اتشالت من منيو النهارده' : 'اتضافت لمنيو النهارده'),
+                  duration: const Duration(seconds: 2),
+                  action: inMenu
+                      ? null
+                      : SnackBarAction(label: 'المنيو', onPressed: () => context.push('/menu')),
+                ));
+            },
+            child: Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: (inMenu ? AppColors.cook : AppColors.menu).withValues(alpha: 0.4),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Icon(
+                inMenu ? Icons.playlist_add_check_rounded : Icons.restaurant_menu_rounded,
+                color: Colors.white,
+                size: 26,
               ),
             ),
           ),
         ),
-        if (menu.dishes.isNotEmpty) ...[
-          const SizedBox(width: 10),
-          // Open the menu (shows how many dishes it has).
-          Material(
-            color: p.surface,
-            borderRadius: radius,
-            child: InkWell(
-              borderRadius: radius,
-              onTap: () => context.push('/menu'),
-              child: Container(
-                height: 50,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
-                child: Row(
-                  children: [
-                    Icon(Icons.restaurant_menu_rounded, size: 20, color: p.text),
-                    const SizedBox(width: 6),
-                    Text('المنيو (${arNum(menu.dishes.length)})',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
+      ),
     );
   }
 }
@@ -344,8 +353,8 @@ class _AiNotice extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: p.limeDeep,
-        borderRadius: BorderRadius.circular(16),
+        color: p.limeTint,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [
@@ -363,33 +372,40 @@ class _AiNotice extends StatelessWidget {
   }
 }
 
+/// The dish photo with its name on a dark fade, like the suggestion cards.
 class _Hero extends StatelessWidget {
-  const _Hero({required this.dish});
+  const _Hero({required this.dish, required this.match, required this.bottomInset});
 
   final Dish dish;
+  final DishMatch match;
+
+  /// Space at the bottom hidden under the sheet.
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
-    final plate = ColoredBox(
-      color: dish.cardColor,
-      child: Center(
-        child: PlateIllustration(
-          size: 200,
-          baseColor: dish.baseColor,
-          toppingColor: dish.toppingColor,
-        ),
-      ),
-    );
-    // No wide photo: the card photo on its color, then the drawn plate.
-    final card = dish.cardImage == null
-        ? plate
-        : ColoredBox(
-            color: dish.cardColor,
-            child: Center(
-              child: AppImage(path: dish.cardImage, width: 230, height: 230, fit: BoxFit.contain, fallback: plate),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DishPhoto(dish: dish, platePosition: const Alignment(0, -0.2)),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [0, 0.22, 0.5, 1],
+              colors: [Color(0x59000000), Color(0x00000000), Color(0x00000000), Color(0xE60B0D14)],
             ),
-          );
-    return AppImage(path: dish.heroImage, fit: BoxFit.cover, fallback: card);
+          ),
+        ),
+        Positioned(
+          left: 20,
+          right: 20,
+          bottom: bottomInset + 18,
+          child: _TitleRow(dish: dish, match: match),
+        ),
+      ],
+    );
   }
 }
 
@@ -407,7 +423,6 @@ class _TitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final complete = match.isComplete;
 
     final badge = Container(
@@ -442,15 +457,22 @@ class _TitleRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         badge,
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Text(dish.name,
-            style: TextStyle(
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
                 fontSize: 30,
-                height: 1.3,
-                fontWeight: FontWeight.w800,
-                color: p.text)),
-        const SizedBox(height: 6),
-        SectionLabel(dish.subtitle, size: 17),
+                height: 1.25,
+                fontWeight: FontWeight.w900,
+                color: AppColors.white)),
+        if (dish.subtitle.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(dish.subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, color: AppColors.onPhotoMuted)),
+        ],
       ],
     );
   }
@@ -465,20 +487,20 @@ class _SharePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Material(
-      color: p.limeDeep,
-      borderRadius: BorderRadius.circular(22),
+      color: p.limeTint,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.chat_outlined, size: 18, color: p.limeText),
               const SizedBox(width: 6),
               Text(
-                'شارك الناقص على واتساب',
+                'ابعت الناقص واتساب',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -493,6 +515,7 @@ class _SharePill extends StatelessWidget {
   }
 }
 
+/// Time · servings (with − / +) · level, in one card split in three.
 class _StatsRow extends StatelessWidget {
   const _StatsRow({
     required this.dish,
@@ -507,68 +530,59 @@ class _StatsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final valueStyle =
-        TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text);
+    final valueStyle = TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text);
 
-    Widget tile(String label, Widget value) => Expanded(
-          child: Container(
-            height: 92,
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: p.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    Widget cell(IconData icon, String label, Widget value) => Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: p.muted),
+                  const SizedBox(width: 4),
+                  Text(label, style: TextStyle(fontSize: 13, color: p.muted)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              // Long values shrink instead of wrapping.
+              FittedBox(fit: BoxFit.scaleDown, child: value),
+            ],
+          ),
+        );
+    Widget divider() => Container(width: 1, height: 38, color: p.border);
+
+    return Container(
+      height: 82,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          cell(Icons.schedule_rounded, 'الوقت', Text('${arNum(dish.minutes)} دقيقة', style: valueStyle)),
+          divider(),
+          cell(
+            Icons.people_alt_outlined,
+            'الأفراد',
+            Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                SectionLabel(label, size: 15),
-                // Long values ("سهلة جدًا", stepper on a narrow phone) shrink
-                // instead of wrapping out of the fixed-height tile.
-                SizedBox(
-                  width: double.infinity,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: value,
-                  ),
+                _StepperButton(icon: Icons.remove, label: 'قلّل', onTap: () => onChange(servings - 1)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(arNum(servings), style: valueStyle),
                 ),
+                _StepperButton(icon: Icons.add, label: 'زوّد', highlight: true, onTap: () => onChange(servings + 1)),
               ],
             ),
           ),
-        );
-
-    return Row(
-      children: [
-        tile('الوقت', Text('${arNum(dish.minutes)} د', style: valueStyle)),
-        const SizedBox(width: 10),
-        tile(
-          'الأفراد',
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _StepperButton(
-                icon: Icons.remove,
-                label: 'قلّل',
-                onTap: () => onChange(servings - 1),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(arNum(servings), style: valueStyle),
-              ),
-              _StepperButton(
-                icon: Icons.add,
-                label: 'زوّد',
-                highlight: true,
-                onTap: () => onChange(servings + 1),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        tile('المستوى', Text(dish.level, style: valueStyle)),
-      ],
+          divider(),
+          cell(Icons.signal_cellular_alt_rounded, 'المستوى', Text(dish.level, style: valueStyle)),
+        ],
+      ),
     );
   }
 }
@@ -595,11 +609,11 @@ class _StepperButton extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 30,
-          height: 30,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
             color: highlight ? AppColors.lime : p.surface2,
-            shape: BoxShape.circle,
+            borderRadius: BorderRadius.circular(9),
           ),
           child: Icon(icon,
               size: 18, color: highlight ? AppColors.ink : p.text),
@@ -612,6 +626,7 @@ class _StepperButton extends StatelessWidget {
 /// Does the user have this ingredient? `check` = a basic we assume they have.
 enum _Have { yes, check, missing }
 
+/// One ingredient row (inside the ingredients card): status · name · amount.
 class _IngredientTile extends StatelessWidget {
   const _IngredientTile({
     required this.ingredient,
@@ -626,61 +641,39 @@ class _IngredientTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (Color accent, IconData icon, String prefix, Color bg, Color textColor) = switch (state) {
-      _Have.missing => (AppColors.coral, Icons.add_rounded, 'ناقص ', p.coralTint, p.coralText),
-      _Have.check => (
-          AppColors.amber,
-          Icons.question_mark_rounded,
-          'اتأكد · ',
-          AppColors.amber.withValues(alpha: p.isDark ? 0.12 : 0.18),
-          p.muted
-        ),
-      _Have.yes => (AppColors.lime, Icons.check_rounded, '', p.surface, p.muted),
+    final (Color color, IconData icon, String? tag) = switch (state) {
+      _Have.missing => (AppColors.skip, Icons.close_rounded, 'ناقص'),
+      _Have.check => (AppColors.menu, Icons.question_mark_rounded, 'اتأكد'),
+      _Have.yes => (AppColors.cook, Icons.check_rounded, null),
     };
-    final highlighted = state != _Have.yes;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 64),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: highlighted ? accent : p.border,
-          width: highlighted ? 1.5 : 1,
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
           Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-            child: Icon(icon, size: 20, color: AppColors.ink),
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, size: 18, color: color),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ingredient.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: p.text,
-                  ),
-                ),
-                Text(
-                  '$prefix${arQty(qty)} ${ingredient.unit}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, height: 1.4, color: textColor),
-                ),
-              ],
+            child: Text(
+              ingredient.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text),
             ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('${arQty(qty)} ${ingredient.unit}',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.muted)),
+              if (tag != null)
+                Text(tag, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+            ],
           ),
         ],
       ),
@@ -700,7 +693,7 @@ class _CheckBasicsNote extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.amber),
+        const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.menu),
         const SizedBox(width: 8),
         Expanded(
           child: Text(

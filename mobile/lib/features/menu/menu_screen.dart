@@ -9,6 +9,7 @@ import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
+import '../../widgets/dish_image.dart';
 
 /// "منيو النهارده": the dishes the user will cook today, everything they need
 /// (what they have and what's missing), and cooking dish after dish.
@@ -242,18 +243,13 @@ class _MenuDishTile extends StatelessWidget {
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.border)),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: cooked ? AppColors.green : dish.cardColor,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: cooked
-                    ? const Icon(Icons.check_rounded, color: AppColors.white)
+              DishThumb(
+                dish: dish,
+                size: 60,
+                overlay: cooked
+                    ? const Icon(Icons.check_rounded, color: AppColors.white, size: 30)
                     : Text(arNum(index + 1),
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.white)),
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.white)),
               ),
               const SizedBox(width: 12),
               Expanded(

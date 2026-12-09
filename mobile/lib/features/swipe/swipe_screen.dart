@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +7,7 @@ import '../../models/dish.dart';
 import '../../state/kitchen_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
+import '../../state/menu_state.dart';
 import '../../widgets/dish_image.dart';
 
 /// One card in the deck: a dish or a sponsored (native ad) slot.
@@ -17,8 +16,11 @@ sealed class FeedItem {
 }
 
 class DishItem extends FeedItem {
-  const DishItem(this.match);
+  const DishItem(this.match, {this.tag});
   final DishMatch match;
+
+  /// AI dishes: "مجرَّبة" / "محفوظة" (null for a brand-new one).
+  final String? tag;
 }
 
 class SponsoredItem extends FeedItem {
@@ -37,14 +39,57 @@ List<FeedItem> buildFeed(List<DishMatch> matches) {
   return feed;
 }
 
-class SwipeScreen extends ConsumerStatefulWidget {
+/// The saved dishes that match the picked ingredients, one card at a time.
+class SwipeScreen extends ConsumerWidget {
   const SwipeScreen({super.key});
 
   @override
-  ConsumerState<SwipeScreen> createState() => _SwipeScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    return DishDeck(feed: buildFeed(ref.watch(suggestionsProvider)));
+  }
 }
 
-class _SwipeScreenState extends ConsumerState<SwipeScreen> {
+/// Dish cards one at a time (full photo, ✕ / menu / ✓), on a dark screen.
+/// Used for the saved-dish suggestions and for the AI suggestions.
+/// Give it a new key to start again from the first card.
+class DishDeck extends ConsumerStatefulWidget {
+  const DishDeck({
+    super.key,
+    required this.feed,
+    this.subtitle,
+    this.extraAction,
+    this.onMealChanged,
+    this.empty,
+    this.end,
+    this.open = false,
+  });
+
+  final List<FeedItem> feed;
+
+  /// Small line under the meal (e.g. "✨ اقتراحات ذكية").
+  final String? subtitle;
+
+  /// One more header button (e.g. "اقتراحات تانية").
+  final Widget? extraAction;
+
+  /// Called after the user picks another meal in the header.
+  final ValueChanged<Meal>? onMealChanged;
+
+  /// Shown instead of the cards while there are none (loading, error…).
+  /// Default: "خلصت الاقتراحات".
+  final Widget? empty;
+
+  /// Shown after the last card; gets "back to the first card".
+  final Widget Function(VoidCallback restart)? end;
+
+  /// Asked without ingredients: don't say what's missing.
+  final bool open;
+
+  @override
+  ConsumerState<DishDeck> createState() => _DishDeckState();
+}
+
+class _DishDeckState extends ConsumerState<DishDeck> {
   static const _threshold = 110.0;
 
   int _index = 0;
@@ -60,7 +105,7 @@ class _SwipeScreenState extends ConsumerState<SwipeScreen> {
         _drag = Offset.zero;
       });
 
-  void _like(FeedItem item) {
+  void _cook(FeedItem item) {
     setState(() => _drag = Offset.zero);
     switch (item) {
       case DishItem(:final match):
@@ -71,10 +116,28 @@ class _SwipeScreenState extends ConsumerState<SwipeScreen> {
     }
   }
 
+  /// Adds the dish to "منيو النهارده" and shows the next one.
+  void _addToMenu(FeedItem item) {
+    if (item case DishItem(:final match)) {
+      final menu = ref.read(menuProvider);
+      if (!menu.contains(match.dish.id)) {
+        ref.read(menuProvider.notifier).add(match.dish);
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('اتضافت ${match.dish.name} لمنيو النهارده'),
+          duration: const Duration(seconds: 2),
+          action: SnackBarAction(label: 'المنيو', onPressed: () => context.push('/menu')),
+        ));
+    }
+    _skip();
+  }
+
   void _onPanEnd(FeedItem item) {
-    // "اسحب يمين لو عجبتك" — physical right = like.
+    // Physical right = cook it, left = not today.
     if (_drag.dx > _threshold) {
-      _like(item);
+      _cook(item);
     } else if (_drag.dx < -_threshold) {
       _skip();
     } else {
@@ -82,131 +145,189 @@ class _SwipeScreenState extends ConsumerState<SwipeScreen> {
     }
   }
 
+  void _pickMeal(Meal current) async {
+    final meal = await showModalBottomSheet<Meal>(
+      context: context,
+      backgroundColor: context.palette.surface,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final m in Meal.values)
+              ListTile(
+                leading: Icon(m.icon, color: m == current ? context.palette.limeText : context.palette.muted),
+                title: Text(m.label,
+                    style: TextStyle(
+                        color: context.palette.text,
+                        fontSize: 17,
+                        fontWeight: m == current ? FontWeight.w800 : FontWeight.w500)),
+                trailing: m == current ? Icon(Icons.check_rounded, color: context.palette.limeText) : null,
+                onTap: () => Navigator.pop(context, m),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (meal != null && meal != current) {
+      ref.read(kitchenProvider.notifier).setMeal(meal);
+      setState(() {
+        _index = 0;
+        _drag = Offset.zero;
+      });
+      widget.onMealChanged?.call(meal);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final feed = buildFeed(ref.watch(suggestionsProvider));
+    final feed = widget.feed;
     final meal = ref.watch(kitchenProvider).meal;
     final done = _index >= feed.length;
+    final current = done ? null : feed[_index];
+    final inMenu = current is DishItem && ref.watch(menuProvider).contains(current.match.dish.id);
+
+    void restart() => setState(() => _index = 0);
 
     return Scaffold(
+      backgroundColor: context.palette.bg,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 14, 22, 16),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
           child: Column(
             children: [
+              // Meal (tap to change) · undo · progress · close
               Row(
                 children: [
-                  CircleIconButton(
-                    icon: Icons.close_rounded,
-                    tooltip: 'اقفل',
-                    size: 56,
-                    onTap: () => context.pop(),
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text(meal.pickTitle,
-                            style: TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                                color: p.text)),
-                        Text(
-                          done
-                              ? 'خلصت الاقتراحات'
-                              : '${arNum(_index + 1)} من ${arNum(feed.length)}',
-                          style: TextStyle(fontSize: 14, color: p.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  CircleIconButton(
-                    icon: Icons.auto_awesome,
-                    tooltip: 'اقتراحات ذكية',
-                    size: 56,
-                    background: p.limeDeep,
-                    iconColor: p.limeText,
-                    bordered: false,
-                    onTap: () => context.push('/ai'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 26),
-              Expanded(
-                child: done
-                    ? _EmptyDeck(
-                        onRestart: () => setState(() => _index = 0),
-                        onAskAi: () => context.push('/ai'),
-                      )
-                    : Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          // Cards peeking out behind, on the trailing side.
-                          _BackCard(
-                              color: p.stack2, offset: 26, angle: -0.035),
-                          _BackCard(
-                              color: p.stack1, offset: 13, angle: -0.018),
-                          Positioned.fill(
-                            child: GestureDetector(
-                              onPanUpdate: (d) =>
-                                  setState(() => _drag += d.delta),
-                              onPanEnd: (_) => _onPanEnd(feed[_index]),
-                              child: Transform.translate(
-                                offset: _drag,
-                                child: Transform.rotate(
-                                  angle: _drag.dx / 700,
-                                  child: _FeedCard(item: feed[_index]),
-                                ),
-                              ),
+                  Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: Semantics(
+                    button: true,
+                    label: 'الوجبة: ${meal.label}، دوس عشان تغيّرها',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _pickMeal(meal),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(meal.icon, color: const Color(0xFF8B8CF6), size: 26),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(meal.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 22, fontWeight: FontWeight.w800, color: context.palette.text)),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Icon(Icons.keyboard_arrow_down_rounded, color: context.palette.muted),
+                          ],
+                        ),
                       ),
-              ),
-              const SizedBox(height: 28),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CircleIconButton(
+                    ),
+                  ))),
+                  const SizedBox(width: 8),
+                  if (widget.extraAction != null) ...[
+                    widget.extraAction!,
+                    const SizedBox(width: 8),
+                  ],
+                  _SquareButton(
                     icon: Icons.undo_rounded,
                     tooltip: 'رجّع اللي فات',
-                    size: 60,
-                    iconColor: p.muted,
-                    onTap: _undo,
+                    onTap: _index > 0 ? _undo : null,
                   ),
-                  const SizedBox(width: 16),
-                  CircleIconButton(
+                  if (feed.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    _ProgressRing(current: done ? feed.length : _index + 1, total: feed.length),
+                  ],
+                  const SizedBox(width: 8),
+                  _SquareButton(
                     icon: Icons.close_rounded,
-                    tooltip: 'مش النهارده',
-                    size: 76,
-                    background: p.surface,
-                    iconColor: AppColors.coral,
-                    onTap: done ? null : _skip,
-                  ),
-                  const SizedBox(width: 16),
-                  CircleIconButton(
-                    icon: Icons.favorite_rounded,
-                    tooltip: 'هطبخ دي',
-                    size: 84,
-                    background: AppColors.lime,
-                    iconColor: AppColors.ink,
-                    bordered: false,
-                    glow: p.limeGlow,
-                    onTap: done ? null : () => _like(feed[_index]),
-                  ),
-                  const SizedBox(width: 16),
-                  CircleIconButton(
-                    icon: Icons.calendar_today_outlined,
-                    tooltip: 'أضف لخطة الأسبوع',
-                    size: 60,
-                    iconColor: p.muted,
-                    onTap: () => showSoon(context, 'خطة الأسبوع قريبًا'),
+                    tooltip: 'اقفل',
+                    // Home when opened directly (nothing to go back to).
+                    onTap: () => context.canPop() ? context.pop() : context.go('/'),
                   ),
                 ],
               ),
+              if (widget.subtitle != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 6),
+                    child: Text(widget.subtitle!,
+                        style: TextStyle(fontSize: 13.5, color: context.palette.muted)),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: done
+                    ? (feed.isEmpty && widget.empty != null)
+                        ? widget.empty!
+                        : widget.end != null && feed.isNotEmpty
+                            ? widget.end!(restart)
+                            : _EmptyDeck(
+                                onRestart: restart,
+                                onAskAi: () => context.push('/ai'),
+                              )
+                    : GestureDetector(
+                        onTap: () => _cook(current),
+                        onPanUpdate: (d) => setState(() => _drag += d.delta),
+                        onPanEnd: (_) => _onPanEnd(current),
+                        child: Transform.translate(
+                          offset: _drag,
+                          child: Transform.rotate(
+                            angle: _drag.dx / 900,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                _FeedCard(item: current!, open: widget.open),
+                                // Says what letting go will do.
+                                if (_drag.dx.abs() > 30)
+                                  _SwipeStamp(
+                                    cook: _drag.dx > 0,
+                                    strength: ((_drag.dx.abs() - 30) / _threshold).clamp(0, 1).toDouble(),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
               const SizedBox(height: 18),
-              const SectionLabel('اسحب يمين لو عجبتك، شمال لو مش النهارده',
-                  size: 15),
+              // Physical order like the reference: ✕ (left) · menu · ✓ (right).
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _RoundAction(
+                      icon: Icons.close_rounded,
+                      color: AppColors.skip,
+                      size: 66,
+                      tooltip: 'مش النهارده',
+                      onTap: done ? null : _skip,
+                    ),
+                    const SizedBox(width: 26),
+                    _RoundAction(
+                      icon: inMenu ? Icons.playlist_add_check_rounded : Icons.restaurant_menu_rounded,
+                      color: AppColors.menu,
+                      size: 54,
+                      tooltip: inMenu ? 'موجودة في منيو النهارده' : 'أضف لمنيو النهارده',
+                      onTap: done || current is! DishItem ? null : () => _addToMenu(current),
+                    ),
+                    const SizedBox(width: 26),
+                    _RoundAction(
+                      icon: Icons.check_rounded,
+                      color: AppColors.cook,
+                      size: 66,
+                      tooltip: 'هطبخ دي',
+                      onTap: done ? null : () => _cook(current!),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -215,31 +336,158 @@ class _SwipeScreenState extends ConsumerState<SwipeScreen> {
   }
 }
 
-class _BackCard extends StatelessWidget {
-  const _BackCard({
-    required this.color,
-    required this.offset,
-    required this.angle,
-  });
+/// Rounded-square header button.
+class _SquareButton extends StatelessWidget {
+  const _SquareButton({required this.icon, required this.tooltip, required this.onTap});
 
-  final Color color;
-  final double offset;
-  final double angle;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    // Shifted toward the end side (left in RTL) like the design.
-    return PositionedDirectional(
-      top: offset * 2.4,
-      bottom: -offset * 0.9,
-      start: offset * 1.4,
-      end: -offset,
-      child: Transform.rotate(
-        angle: angle,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
+    final radius = BorderRadius.circular(14);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: context.palette.surface,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: context.palette.border)),
+            child: Icon(icon, size: 22, color: onTap == null ? context.palette.border : context.palette.text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "٢/٥" inside a ring that fills as you go through the dishes.
+class _ProgressRing extends StatelessWidget {
+  const _ProgressRing({required this.current, required this.total});
+
+  final int current;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = total == 0 ? 0.0 : current / total;
+    return Semantics(
+      label: 'أكلة ${arNum(current)} من ${arNum(total)}',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 52,
+        height: 52,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox.expand(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: value),
+                duration: const Duration(milliseconds: 300),
+                builder: (_, v, __) => CircularProgressIndicator(
+                  value: v,
+                  strokeWidth: 3,
+                  backgroundColor: context.palette.border,
+                  color: AppColors.cook,
+                ),
+              ),
+            ),
+            Text('${arNum(current)}/${arNum(total)}',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: context.palette.text)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.color,
+    required this.size,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final double size;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        excludeSemantics: true,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.4,
+          child: Material(
             color: color,
-            borderRadius: BorderRadius.circular(40),
+            shape: const CircleBorder(),
+            elevation: 0,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: 22, offset: const Offset(0, 6))],
+                ),
+                child: Icon(icon, color: Colors.white, size: size * 0.46),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "هطبخها" / "مش النهارده" over the card while dragging.
+class _SwipeStamp extends StatelessWidget {
+  const _SwipeStamp({required this.cook, required this.strength});
+
+  final bool cook;
+  final double strength;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = cook ? AppColors.cook : AppColors.skip;
+    return IgnorePointer(
+      child: Align(
+        alignment: cook ? Alignment.topLeft : Alignment.topRight,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Opacity(
+            opacity: 0.35 + 0.65 * strength,
+            child: Transform.rotate(
+              angle: cook ? -0.2 : 0.2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: color, width: 3),
+                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.black26,
+                ),
+                child: Text(cook ? 'هطبخها' : 'مش النهارده',
+                    style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.w900)),
+              ),
+            ),
           ),
         ),
       ),
@@ -248,146 +496,212 @@ class _BackCard extends StatelessWidget {
 }
 
 class _FeedCard extends StatelessWidget {
-  const _FeedCard({required this.item});
+  const _FeedCard({required this.item, this.open = false});
 
   final FeedItem item;
+  final bool open;
 
   @override
   Widget build(BuildContext context) {
     return switch (item) {
-      DishItem(:final match) => _CardShell(
-          color: match.dish.cardColor,
-          badge: 'تطابق ${arNum(match.percent)}٪',
-          badgeIcon: match.isComplete ? Icons.check_rounded : null,
-          corner: '${arNum(match.dish.minutes)} دقيقة',
-          dish: match.dish,
-          title: match.dish.name,
-          meta: match.isComplete
-              ? '${arNum(match.dish.baseServings)} أفراد · ${match.dish.level} · كل المكونات عندك'
-              : '${arNum(match.dish.baseServings)} أفراد · ناقصك: ${match.missing.join('، ')}',
-        ),
-      SponsoredItem() => const _CardShell(
-          color: Color(0xFFE9E4D8),
-          badge: 'إعلان',
-          corner: 'برعاية',
+      DishItem(:final match, :final tag) => _DishCard(match: match, tag: tag, open: open),
+      SponsoredItem() => const _CardFrame(
+          picture: ColoredBox(
+            color: Color(0xFF2A2F3D),
+            child: Center(child: Icon(Icons.campaign_outlined, size: 90, color: Color(0x55FFFFFF))),
+          ),
+          chips: [_Chip(icon: Icons.campaign_outlined, text: 'إعلان')],
           title: 'وصفة من [اسم المعلن]',
-          meta: 'إعلان أصلي من AdMob بنفس شكل الكروت',
+          description: 'إعلان أصلي من AdMob بنفس شكل الكروت',
         ),
     };
   }
 }
 
-class _CardShell extends StatelessWidget {
-  const _CardShell({
-    required this.color,
-    required this.badge,
-    required this.corner,
+class _DishCard extends StatelessWidget {
+  const _DishCard({required this.match, this.tag, this.open = false});
+
+  final DishMatch match;
+  final String? tag;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) {
+    final dish = match.dish;
+    final total = dish.ingredients.length;
+    final have = total - match.missing.length;
+    return _CardFrame(
+      picture: DishPhoto(dish: dish, platePosition: const Alignment(0, -0.4)),
+      chips: [
+        _Chip(icon: Icons.schedule_rounded, text: '${arNum(dish.minutes)} دقيقة'),
+        _Chip(icon: Icons.people_alt_outlined, text: '${arNum(dish.baseServings)} أفراد'),
+        if (!open)
+          _Chip(
+            icon: match.isComplete ? Icons.check_circle_rounded : Icons.donut_large_rounded,
+            text: 'تطابق ${arNum(match.percent)}٪',
+            highlight: match.isComplete,
+          ),
+        if (tag != null) _Chip(icon: Icons.verified_outlined, text: tag!),
+      ],
+      title: dish.name,
+      description: dish.subtitle,
+      footer: [
+        _FooterInfo(
+          icon: Icons.kitchen_outlined,
+          text: open
+              ? '${arNum(total)} مكونات'
+              : match.isComplete
+                  ? 'كل المكونات عندك'
+                  : 'عندك ${arNum(have)} من ${arNum(total)} مكون',
+        ),
+        _FooterInfo(icon: Icons.signal_cellular_alt_rounded, text: dish.level),
+      ],
+      missing: open ? const [] : match.missing,
+    );
+  }
+}
+
+/// Full-photo card: picture behind, dark fade at the bottom with the details.
+class _CardFrame extends StatelessWidget {
+  const _CardFrame({
+    required this.picture,
+    required this.chips,
     required this.title,
-    required this.meta,
-    this.badgeIcon,
-    this.dish,
+    required this.description,
+    this.footer = const [],
+    this.missing = const [],
   });
 
-  final Color color;
-  final String badge;
-  final IconData? badgeIcon;
-  final String corner;
+  final Widget picture;
+  final List<Widget> chips;
   final String title;
-  final String meta;
-  final Dish? dish;
+  final String description;
+  final List<Widget> footer;
+  final List<String> missing;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(40),
-        color: color,
-        // Light from the top, like the design.
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color.lerp(color, Colors.white, 0.08)!, color],
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x40000000),
-            blurRadius: 30,
-            offset: Offset(0, 16),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 30, offset: Offset(0, 14))],
       ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(child: GlassPill(text: badge, icon: badgeIcon)),
-              const SizedBox(width: 8),
-              Flexible(child: GlassPill(text: corner)),
-            ],
-          ),
-          Expanded(
-            child: Center(
-              child: LayoutBuilder(
-                builder: (context, c) {
-                  // Never bigger than the space left (long titles take more room).
-                  final size =
-                      (c.biggest.shortestSide * 0.95).clamp(0, 300).toDouble();
-                  return dish == null
-                      ? Icon(Icons.campaign_outlined,
-                          size: size * 0.4, color: const Color(0x55000000))
-                      : DishCardImage(dish: dish!, size: size);
-                },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            picture,
+            // Dark fade so the white text is always readable.
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.38, 0.62, 1],
+                  colors: [Color(0x00000000), Color(0xB3000000), Color(0xF20B0D14)],
+                ),
               ),
             ),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(30),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: const Color(0x26FFFFFF)),
-                  gradient: const LinearGradient(
-                    begin: AlignmentDirectional.topEnd,
-                    end: AlignmentDirectional.bottomStart,
-                    colors: [Color(0xB34A3A3A), Color(0xE616161A)],
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.white,
-                      ),
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 18,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(spacing: 8, runSpacing: 8, children: chips),
+                  const SizedBox(height: 10),
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 30,
+                      height: 1.2,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
                     ),
-                    const SizedBox(height: 6),
+                  ),
+                  if (description.isNotEmpty) ...[
+                    const SizedBox(height: 4),
                     Text(
-                      meta,
+                      description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        color: Color(0xFFC4C4CA),
-                      ),
+                      style: const TextStyle(fontSize: 15, height: 1.4, color: AppColors.onPhotoMuted),
                     ),
                   ],
-                ),
+                  if (missing.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'ناقصك: ${missing.join('، ')}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFFFFB199)),
+                    ),
+                  ],
+                  if (footer.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 18, runSpacing: 6, children: footer),
+                  ],
+                ],
               ),
             ),
-          ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.icon, required this.text, this.highlight = false});
+
+  final IconData icon;
+  final String text;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: highlight ? AppColors.lime : const Color(0x33FFFFFF),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: highlight ? AppColors.ink : Colors.white),
+          const SizedBox(width: 5),
+          Text(text,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: highlight ? AppColors.ink : Colors.white)),
         ],
       ),
+    );
+  }
+}
+
+class _FooterInfo extends StatelessWidget {
+  const _FooterInfo({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: AppColors.onPhotoMuted),
+        const SizedBox(width: 5),
+        Text(text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.onPhotoMuted)),
+      ],
     );
   }
 }
@@ -400,27 +714,23 @@ class _EmptyDeck extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.restaurant_menu_rounded, size: 48, color: p.muted),
+        Icon(Icons.restaurant_menu_rounded, size: 48, color: context.palette.muted),
         const SizedBox(height: 12),
         Text('خلصت الاقتراحات',
-            style: TextStyle(
-                fontSize: 19, fontWeight: FontWeight.w700, color: p.text)),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.palette.text)),
         const SizedBox(height: 6),
-        const SectionLabel('زوّد مكونات أو غيّر المود عشان تطلع أكلات تانية'),
+        Text('زوّد مكونات أو غيّر الوجبة عشان تطلع أكلات تانية',
+            textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: context.palette.muted)),
         const SizedBox(height: 20),
         FilledButton.icon(
           onPressed: onAskAi,
           icon: const Icon(Icons.auto_awesome),
           label: const Text('اسأل المساعد الذكي'),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.lime,
-            foregroundColor: AppColors.ink,
             minimumSize: const Size(220, 52),
-            shape: const StadiumBorder(),
             textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
         ),
@@ -428,9 +738,8 @@ class _EmptyDeck extends StatelessWidget {
         OutlinedButton(
           onPressed: onRestart,
           style: OutlinedButton.styleFrom(
-            foregroundColor: p.text,
-            side: BorderSide(color: p.borderStrong),
-            shape: const StadiumBorder(),
+            foregroundColor: context.palette.text,
+            side: BorderSide(color: context.palette.border),
           ),
           child: const Text('رجّعني لأول كارت'),
         ),

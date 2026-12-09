@@ -114,7 +114,7 @@ class _TrendingTile extends StatelessWidget {
                     )),
               ),
               const SizedBox(width: 8),
-              DishCardImage(dish: dish, size: 56),
+              DishThumb(dish: dish, size: 64),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

@@ -87,12 +87,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           hintText: hint,
           prefixIcon: icon == null ? null : Icon(icon, color: p.muted),
           filled: true,
-          fillColor: p.surface,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: p.border)),
-          enabledBorder:
-              OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: p.border)),
+          fillColor: p.surface2,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(20), borderSide: const BorderSide(color: AppColors.green, width: 1.6)),
+              borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: p.accent2, width: 1.5)),
         );
 
     return Scaffold(
@@ -274,10 +273,9 @@ class _CountrySheetState extends State<_CountrySheet> {
                 hintText: 'دوّر باسم الدولة أو الكود',
                 prefixIcon: Icon(Icons.search_rounded, color: p.muted),
                 filled: true,
-                fillColor: p.surface,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: p.border)),
-                enabledBorder:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: p.border)),
+                fillColor: p.surface2,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
               ),
             ),
             const SizedBox(height: 8),

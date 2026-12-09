@@ -89,7 +89,7 @@ class _FavoriteTile extends ConsumerWidget {
           decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
           child: Row(
             children: [
-              DishCardImage(dish: dish, size: 60),
+              DishThumb(dish: dish, size: 64),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -118,7 +118,6 @@ class _FavoriteTile extends ConsumerWidget {
                       content: Text('اتشالت "${dish.name}" من المفضلة'),
                       action: SnackBarAction(
                         label: 'رجّعها',
-                        textColor: AppColors.lime,
                         onPressed: () => ref.read(favoritesProvider.notifier).toggle(dish),
                       ),
                     ));

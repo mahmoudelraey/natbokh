@@ -22,6 +22,8 @@ dependencies:
   audioplayers: any
   # Google AdMob banners (test ads until real ids are given at build time).
   google_mobile_ads: any
+  flutter_local_notifications: ^22.0.0
+  timezone: ^0.11.2
 
 dev_dependencies:
   flutter_test:
@@ -44,3 +46,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/sounds/

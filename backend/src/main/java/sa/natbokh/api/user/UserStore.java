@@ -28,5 +28,13 @@ public interface UserStore {
     boolean deleteCooked(long userId, long entryId);
 
     /** Dishes cooked by the most different users since {@code since}, most first. */
+    /** Counts logged-in users and anonymous phones (each once per dish). */
     List<TrendingDish> mostCookedSince(Instant since, int limit);
+
+    /** A cook by someone not logged in. False when this phone already counted this dish that day. */
+    boolean addAnonymousCook(String deviceId, String dishId, java.time.LocalDate day, String dishName,
+                             String dishJson, String ip, Instant cookedAt);
+
+    /** Anonymous cooks from one network on one day (spam cap). */
+    int anonymousCooksFrom(String ip, java.time.LocalDate day);
 }

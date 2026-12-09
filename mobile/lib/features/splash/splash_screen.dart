@@ -68,7 +68,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
     final fade = CurvedAnimation(parent: _anim, curve: Curves.easeOut);
     final scale = Tween(begin: 0.86, end: 1.0).animate(CurvedAnimation(parent: _anim, curve: Curves.easeOutBack));
     return Scaffold(
-      backgroundColor: p.isDark ? const Color(0xFF15140F) : const Color(0xFFFFF8EC),
+      backgroundColor: p.isDark ? p.bg : const Color(0xFFFFF8EC),
       body: GestureDetector(
         // A tap skips the wait.
         behavior: HitTestBehavior.opaque,

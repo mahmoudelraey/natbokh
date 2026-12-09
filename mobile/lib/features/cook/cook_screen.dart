@@ -11,6 +11,8 @@ import '../../models/dish.dart';
 import '../../services/api_client.dart';
 import '../../services/device_id.dart';
 import '../../services/step_speaker.dart';
+import '../../services/timer_notifications.dart';
+import '../../services/timer_sounds.dart';
 import '../../state/cooked_actions.dart';
 import '../../state/menu_state.dart';
 import '../../state/session_state.dart';
@@ -30,7 +32,7 @@ class CookScreen extends ConsumerStatefulWidget {
   ConsumerState<CookScreen> createState() => _CookScreenState();
 }
 
-class _CookScreenState extends ConsumerState<CookScreen> {
+class _CookScreenState extends ConsumerState<CookScreen> with WidgetsBindingObserver {
   Dish? _dish;
   int _step = 0;
   int _remaining = 0;
@@ -42,13 +44,26 @@ class _CookScreenState extends ConsumerState<CookScreen> {
 
   bool get _running => _timer?.isActive ?? false;
 
+  /// When the running timer ends. The time left is counted from it, so it
+  /// stays right while the phone is locked or the app is in the background.
+  DateTime? _endsAt;
+
+  int _secondsLeft() {
+    final ms = _endsAt!.difference(DateTime.now()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms / 1000).ceil();
+  }
+
   /// "صوت": reads each step aloud (remembered for next time).
   late final StepSpeaker _speaker;
   bool _voiceOn = false;
 
+  /// Countdown beeps (last 5 seconds) and the time's-up alarm.
+  final _sounds = TimerSounds();
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _dish = findDish(ref, widget.dishId);
     _speaker = StepSpeaker(api: ref.read(apiClientProvider));
     if (_dish != null) {
@@ -64,13 +79,34 @@ class _CookScreenState extends ConsumerState<CookScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    TimerNotifications.cancel();
     _speaker.dispose();
+    _sounds.dispose();
     super.dispose();
   }
 
-  void _goTo(int index) {
+  /// Leaving the app with a timer running: the phone rings at the end time.
+  /// Back in the app: the timer's own alarm takes over.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      TimerNotifications.cancel();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      if (_running && _endsAt != null) TimerNotifications.schedule(_endsAt!, dishName: _dish?.name);
+    }
+  }
+
+  void _stopTimer() {
     _timer?.cancel();
+    _endsAt = null;
+    TimerNotifications.cancel();
+  }
+
+  void _goTo(int index) {
+    _stopTimer();
+    _sounds.stopRinging();
     setState(() {
       _step = index;
       _remaining = _total = _dish!.steps[index].seconds;
@@ -114,8 +150,11 @@ class _CookScreenState extends ConsumerState<CookScreen> {
   /// Last step done. For AI dishes ask "الأكلة نجحت معاك؟": enough real
   /// completions with 👍 make the dish trusted for everyone.
   Future<void> _finish() async {
-    _timer?.cancel();
-    _saveToHistory();
+    _stopTimer();
+    _sounds.stopRinging();
+    // Saved while the user answers "did it work?"; the result is told at the end
+    // (an earlier hint would be hidden by the sheet and the "thanks" message).
+    final saving = _saveToHistory();
     final id = widget.dishId;
     if (isAiDish(id)) {
       final seconds = DateTime.now().difference(_startedAt).inSeconds;
@@ -141,6 +180,7 @@ class _CookScreenState extends ConsumerState<CookScreen> {
         showSoon(context, liked ? 'شكرًا! هنرشّحها لناس أكتر 💚' : 'شكرًا، هنحسّن الاقتراحات');
       }
     }
+    final saved = await saving;
     if (!mounted) return;
 
     // "منيو النهارده": tick this dish and go on to the next one.
@@ -151,58 +191,106 @@ class _CookScreenState extends ConsumerState<CookScreen> {
       final next = state.next;
       if (next != null && widget.menu) {
         showSoon(context, 'خلصت ${_dish?.name ?? 'الأكلة'} 👏 يلا على ${next.name}');
+        _tellIfNotSaved(saved);
         context.pushReplacement('/cook/${next.id}?menu=1');
         return;
       }
       if (next == null && state.dishes.isNotEmpty) {
         showSoon(context, 'طبخت المنيو كله… بالهنا والشفا 🎉');
+        _tellIfNotSaved(saved);
         await menu.clear();
         if (mounted) context.go('/');
         return;
       }
     }
+    _tellIfNotSaved(saved);
     if (mounted) context.go('/');
   }
 
-  /// "وصفاتي": remember this dish for a logged-in user (fire and forget).
-  /// Not logged in: a hint with a shortcut to log in.
-  void _saveToHistory() {
-    final dish = _dish;
-    if (dish == null) return;
-    if (ref.read(sessionProvider) == null) showLoginToSave(context);
-    unawaited(saveCooked(ProviderScope.containerOf(context, listen: false), dish));
+  /// Not saved in "وصفاتي" (so it doesn't count on "الأكتر طبخاً النهارده"
+  /// either): say so last, so no other message hides it.
+  void _tellIfNotSaved(SaveCookedResult? result) {
+    switch (result) {
+      case SaveCookedResult.notLoggedIn:
+        showLoginToSave(context);
+      case SaveCookedResult.failed:
+        showSoon(context, 'مقدرناش نحفظ الأكلة في وصفاتي، اتأكد من النت');
+      case SaveCookedResult.saved || null:
+        break;
+    }
   }
+
+  /// "وصفاتي": remember this dish for a logged-in user.
+  /// Null when there is no dish, or the server is too slow to answer
+  /// (the save still goes on in the background).
+  Future<SaveCookedResult?> _saveToHistory() async {
+    final dish = _dish;
+    if (dish == null) return null;
+    return saveCooked(ProviderScope.containerOf(context, listen: false), dish)
+        .then<SaveCookedResult?>((r) => r)
+        .timeout(const Duration(seconds: 5), onTimeout: () => null);
+  }
+
 
   void _addMinute() => setState(() {
         _remaining += 60;
         _total += 60;
+        if (_endsAt != null) _endsAt = _endsAt!.add(const Duration(minutes: 1));
       });
 
   void _toggleTimer() {
     if (_running) {
-      _timer!.cancel();
-      setState(() {});
+      final left = _secondsLeft();
+      _stopTimer();
+      setState(() => _remaining = left);
       return;
     }
     if (_remaining <= 0) {
       setState(() => _remaining = _total);
     }
+    // First timer: ask to allow notifications, so it can ring when locked.
+    TimerNotifications.askPermission();
+    _endsAt = DateTime.now().add(Duration(seconds: _remaining));
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) {
+      if (!mounted || _endsAt == null) {
         t.cancel();
         return;
       }
-      if (_remaining <= 1) {
-        t.cancel();
-        HapticFeedback.heavyImpact();
+      final left = _secondsLeft();
+      if (left <= 0) {
+        // More than a few seconds late = the app was away and the phone's
+        // notification already rang: show the sheet without ringing again.
+        final late = DateTime.now().difference(_endsAt!) > const Duration(seconds: 3);
+        _stopTimer();
         setState(() => _remaining = 0);
-        showSoon(context, 'الوقت خلص!');
-        _speak(() => _speaker.sayPhrase('time-up', 'الوقت خلص'));
+        _timeUp(ring: !late);
       } else {
-        setState(() => _remaining--);
+        final before = _remaining;
+        setState(() => _remaining = left);
+        // A beep for each of the last 5 seconds.
+        if (left <= 5 && left < before) _sounds.tick();
       }
     });
     setState(() {});
+  }
+
+  /// Rings the alarm and shows "الوقت خلص" until the user answers
+  /// (it stops by itself after a minute).
+  Future<void> _timeUp({bool ring = true}) async {
+    if (ring) _sounds.ring();
+    final more = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => const _TimeUpSheet(),
+    );
+    _sounds.stopRinging();
+    if (!mounted) return;
+    if (more == true) {
+      _addMinute();
+      _toggleTimer();
+    } else {
+      _speak(() => _speaker.sayPhrase('time-up', 'الوقت خلص'));
+    }
   }
 
   @override
@@ -358,6 +446,7 @@ class _CookScreenState extends ConsumerState<CookScreen> {
                 children: [
                   CircleIconButton(
                     // chevron_left is mirrored in RTL: points right = previous.
+                    round: true,
                     icon: Icons.chevron_left_rounded,
                     tooltip: 'الخطوة اللي فاتت',
                     size: 68,
@@ -367,20 +456,18 @@ class _CookScreenState extends ConsumerState<CookScreen> {
                   Expanded(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(34),
+                        borderRadius: BorderRadius.circular(18),
                         boxShadow: [
                           BoxShadow(
-                              color: p.limeGlow,
-                              blurRadius: 26,
-                              spreadRadius: -6),
+                              color: p.accent.withValues(alpha: p.isDark ? 0.22 : 0.45),
+                              blurRadius: 22,
+                              offset: const Offset(0, 8)),
                         ],
                       ),
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(68),
-                          backgroundColor: AppColors.lime,
-                          foregroundColor: AppColors.ink,
-                          shape: const StadiumBorder(),
+                          minimumSize: const Size.fromHeight(60),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                           textStyle: const TextStyle(
                               fontSize: 19, fontWeight: FontWeight.w700),
                         ),
@@ -495,7 +582,7 @@ class _TimerCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(34),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: p.border),
       ),
       child: Row(
@@ -563,6 +650,7 @@ class _TimerCard extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           CircleIconButton(
+            round: true,
             icon: running ? Icons.pause_rounded : Icons.play_arrow_rounded,
             tooltip: running ? 'وقّف المؤقت' : 'شغّل المؤقت',
             size: 56,
@@ -632,6 +720,58 @@ class _DidItWorkSheet extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: Text('تخطّي', style: TextStyle(fontSize: 15, color: p.muted)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown while the alarm rings: stop it, or add a minute.
+class _TimeUpSheet extends StatelessWidget {
+  const _TimeUpSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  color: p.accent,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: p.accent.withValues(alpha: 0.4), blurRadius: 24)],
+                ),
+                child: const Icon(Icons.alarm_rounded, size: 40, color: AppColors.ink),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('الوقت خلص! ⏰',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
+            const SizedBox(height: 6),
+            Text('بص على الأكل، ولو محتاج وقت زيادة زوّد دقيقة',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: p.muted)),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('تمام، وقّف المنبه'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).pop(true),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('زوّد دقيقة'),
             ),
           ],
         ),

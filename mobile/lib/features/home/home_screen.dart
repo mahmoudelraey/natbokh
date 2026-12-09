@@ -17,8 +17,8 @@ import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
 import '../../widgets/trending_meta.dart';
 
-/// Home: "نتعشى إيه النهارده؟" — warm kitchen scene, meal, how to add
-/// ingredients, the chosen ingredients, and ingredient groups.
+/// Home: greeting, food-photo banner, meal type, ingredients (search or
+/// voice, groups, picked), mood, and today's trending dishes.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -93,114 +93,156 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final catalog = ref.watch(catalogProvider);
 
     return Scaffold(
-      body: Stack(
-        children: [
-          const Positioned.fill(child: _KitchenBackground()),
-          SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _TopScene(
-                          meal: kitchen.meal,
-                          onMeal: notifier.setMeal,
-                        ),
-                        const SizedBox(height: 18),
-                        _ModeSwitch(mode: kitchen.mode, onChanged: notifier.setMode),
-                        const SizedBox(height: 16),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          child: switch (kitchen.mode) {
-                            InputMode.pick => _SearchBox(
-                                key: const ValueKey('pick'),
-                                controller: _search,
-                                query: _query,
-                                catalog: catalog,
-                                selected: kitchen.selected,
-                                onQuery: (q) => setState(() => _query = q.trim()),
-                                onToggle: notifier.toggle,
-                              ),
-                            InputMode.voice => _VoiceCard(
-                                key: const ValueKey('voice'),
-                                catalog: catalog,
-                                transcript: _transcript,
-                                listening: _listening,
-                                selected: kitchen.selected,
-                                onListen: _listen,
-                                onToggle: notifier.toggle,
-                              ),
-                            InputMode.photo => const _PhotoCard(key: ValueKey('photo')),
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        _SectionTitle(icon: Icons.grid_view_rounded, text: 'أقسام المكونات'),
-                        const SizedBox(height: 12),
-                        // بروتين - نشويات - بقوليات / فاكهة وخضار - ألبان وجبن - توابل وصلصات
-                        for (final row in const [
-                          [IngredientCategory.protein, IngredientCategory.starches, IngredientCategory.legumes],
-                          [IngredientCategory.vegetables, IngredientCategory.dairy, IngredientCategory.spices],
-                        ]) ...[
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const _Header(),
+                    const SizedBox(height: 16),
+                    _HeroBanner(meal: kitchen.meal),
+                    const SizedBox(height: 16),
+                    // نوع الوجبة
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SectionHeader(icon: Icons.restaurant_rounded, title: 'نوع الوجبة', size: 17),
+                          const SizedBox(height: 12),
                           Row(
                             children: [
-                              for (final c in row) ...[
-                                Expanded(
-                                  child: _CategoryTile(
-                                    category: c,
-                                    count: kitchen.selected.where((i) => catalog.groupOf(i) == c).length,
-                                    onTap: () => _openCategory(c),
-                                  ),
-                                ),
-                                if (c != row.last) const SizedBox(width: 10),
-                              ],
-                            ],
-                          ),
-                          if (row.first == IngredientCategory.protein) const SizedBox(height: 10),
-                        ],
-                        const SizedBox(height: 18),
-                        _SelectedCard(
-                          selected: kitchen.selected,
-                          emoji: catalog.emoji,
-                          images: catalog.images,
-                          onRemove: notifier.toggle,
-                        ),
-                        const SizedBox(height: 22),
-                        _SectionTitle(icon: Icons.mood_rounded, text: 'المود النهارده'),
-                        const SizedBox(height: 12),
-                        // Two rows of two: four pills in one row cut the labels on small phones.
-                        for (var r = 0; r < Mood.values.length; r += 2) ...[
-                          if (r > 0) const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              for (final mood in Mood.values.skip(r).take(2)) ...[
-                                if (mood != Mood.values[r]) const SizedBox(width: 10),
+                              for (final m in Meal.values) ...[
+                                if (m != Meal.values.first) const SizedBox(width: 8),
                                 Expanded(
                                   child: SelectPill(
-                                    label: mood.label,
-                                    icon: mood.icon,
-                                    tone: PillTone.contrast,
-                                    height: 50,
-                                    selected: kitchen.mood == mood,
-                                    onTap: () => notifier.setMood(mood),
+                                    label: m.label,
+                                    icon: m.icon,
+                                    height: 48,
+                                    compact: true,
+                                    selected: kitchen.meal == m,
+                                    onTap: () => notifier.setMeal(m),
                                   ),
                                 ),
                               ],
                             ],
                           ),
                         ],
-                        const _TrendingToday(),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 16),
+                    // اختار مكوناتك: search or voice, the groups, and what's picked.
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SectionHeader(
+                            icon: Icons.tune_rounded,
+                            title: 'اختار مكوناتك',
+                            size: 17,
+                            trailing: _ModeToggle(mode: kitchen.mode, onChanged: notifier.setMode),
+                          ),
+                          const SizedBox(height: 12),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            child: switch (kitchen.mode) {
+                              InputMode.pick => _SearchBox(
+                                  key: const ValueKey('pick'),
+                                  controller: _search,
+                                  query: _query,
+                                  catalog: catalog,
+                                  selected: kitchen.selected,
+                                  onQuery: (q) => setState(() => _query = q.trim()),
+                                  onToggle: notifier.toggle,
+                                ),
+                              InputMode.voice => _VoiceCard(
+                                  key: const ValueKey('voice'),
+                                  catalog: catalog,
+                                  transcript: _transcript,
+                                  listening: _listening,
+                                  selected: kitchen.selected,
+                                  onListen: _listen,
+                                  onToggle: notifier.toggle,
+                                ),
+                              InputMode.photo => const _PhotoCard(key: ValueKey('photo')),
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          // بروتين - نشويات - بقوليات / فاكهة وخضار - ألبان وجبن - توابل وصلصات
+                          for (final row in const [
+                            [IngredientCategory.protein, IngredientCategory.starches, IngredientCategory.legumes],
+                            [IngredientCategory.vegetables, IngredientCategory.dairy, IngredientCategory.spices],
+                          ]) ...[
+                            if (row.first != IngredientCategory.protein) const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                for (final c in row) ...[
+                                  if (c != row.first) const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _CategoryTile(
+                                      category: c,
+                                      count: kitchen.selected.where((i) => catalog.groupOf(i) == c).length,
+                                      onTap: () => _openCategory(c),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                          if (kitchen.selected.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _SelectedChips(
+                              selected: kitchen.selected,
+                              emoji: catalog.emoji,
+                              images: catalog.images,
+                              onRemove: notifier.toggle,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    // المود النهارده
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SectionHeader(icon: Icons.mood_rounded, title: 'المود النهارده', size: 17),
+                          const SizedBox(height: 12),
+                          // Two rows of two: four pills in one row cut the labels on small phones.
+                          for (var r = 0; r < Mood.values.length; r += 2) ...[
+                            if (r > 0) const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                for (final mood in Mood.values.skip(r).take(2)) ...[
+                                  if (mood != Mood.values[r]) const SizedBox(width: 8),
+                                  Expanded(
+                                    child: SelectPill(
+                                      label: mood.label,
+                                      icon: mood.icon,
+                                      height: 46,
+                                      selected: kitchen.mood == mood,
+                                      onTap: () => notifier.setMood(mood),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const _TrendingToday(),
+                  ],
                 ),
-                _BottomActions(picked: kitchen.selected.length, matches: suggestions.length),
-              ],
+              ),
             ),
-          ),
-        ],
+            _BottomActions(picked: kitchen.selected.length, matches: suggestions.length),
+          ],
+        ),
       ),
     );
   }
@@ -222,25 +264,22 @@ class _TrendingToday extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 22),
-        Row(
-          children: [
-            const Expanded(
-              child: _SectionTitle(icon: Icons.local_fire_department_rounded, text: 'الأكتر طبخاً النهارده'),
+        const SizedBox(height: 24),
+        SectionHeader(
+          icon: Icons.local_fire_department_rounded,
+          title: 'الأكتر طبخاً النهارده',
+          // The whole list (up to 30 dishes) on its own page.
+          trailing: TextButton(
+            onPressed: () => context.push('/trending'),
+            style: TextButton.styleFrom(foregroundColor: p.muted),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('عرض الكل', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                Icon(Icons.chevron_left_rounded, size: 20),
+              ],
             ),
-            // The whole list (up to 30 dishes) on its own page.
-            TextButton(
-              onPressed: () => context.push('/trending'),
-              style: TextButton.styleFrom(foregroundColor: p.limeText),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('المزيد', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  Icon(Icons.chevron_left_rounded, size: 20),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
         const SizedBox(height: 8),
         SizedBox(
@@ -267,60 +306,70 @@ class _TrendingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final dish = item.dish;
-    final radius = BorderRadius.circular(22);
+    final radius = BorderRadius.circular(20);
     final cooks = cooksLabel(item.cooks);
+    // Photo card like the suggestions: picture behind, details on a dark fade.
     return Semantics(
       button: true,
       label: '${dish.name}، $cooks النهارده',
       excludeSemantics: true,
-      child: Material(
-        color: p.surface,
-        borderRadius: radius,
-        child: InkWell(
-          borderRadius: radius,
-          onTap: () => context.push('/recipe/${dish.id}'),
-          child: Container(
-            width: 150,
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-            decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: GestureDetector(
+        onTap: () => context.push('/recipe/${dish.id}'),
+        child: Container(
+          width: 150,
+          decoration: BoxDecoration(borderRadius: radius, boxShadow: context.palette.shadow),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Center(child: DishCardImage(dish: dish, size: 96)),
-                    PositionedDirectional(
-                      top: -4,
-                      start: -4,
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: rank == 1 ? AppColors.lime : p.surface2,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Text(arNum(rank),
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: rank == 1 ? AppColors.ink : p.text,
-                            )),
-                      ),
+                DishPhoto(dish: dish, platePosition: const Alignment(0, -0.55)),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.35, 1],
+                      colors: [Color(0x00000000), Color(0xE60B0D14)],
                     ),
-                  ],
+                  ),
                 ),
-                const Spacer(),
-                Text(dish.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
-                const SizedBox(height: 4),
-                TrendingMeta(cooks: item.cooks, minutes: dish.minutes),
+                PositionedDirectional(
+                  top: 10,
+                  start: 10,
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: rank == 1 ? AppColors.lime : const Color(0x8C0F1320),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Text(arNum(rank),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: rank == 1 ? AppColors.ink : AppColors.white,
+                        )),
+                  ),
+                ),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 10,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(dish.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.white)),
+                      const SizedBox(height: 4),
+                      TrendingMeta(cooks: item.cooks, minutes: dish.minutes, onPhoto: true),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -330,11 +379,11 @@ class _TrendingCard extends StatelessWidget {
   }
 }
 
-/// The buttons under Home, at most two, each saying what happens:
-/// - nothing picked: "اقترحلي أكلة" (AI, no ingredients needed) + "منيو كامل";
-/// - picked, with matching dishes: "وريني الأكلات (n)" + "اقترح بالذكاء الاصطناعي";
-/// - picked, no match: "اقترح بالمكونات دي" (AI) + "منيو كامل".
-/// (A disabled "اختار مكوناتك الأول" button and two look-alike AI buttons confused people.)
+/// The actions under Home, in ONE row so they take little height:
+/// the main button (wide) + one small second choice (icon over a short word).
+/// - nothing picked: "اقترحلي أكلة" + "منيو كامل";
+/// - picked, with matching dishes: "وريني الأكلات (n)" + "أفكار AI";
+/// - picked, no match: "اقترحلي بالمكونات دي" + "منيو كامل".
 class _BottomActions extends StatelessWidget {
   const _BottomActions({required this.picked, required this.matches});
 
@@ -343,59 +392,55 @@ class _BottomActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final Widget primary;
-    final Widget secondary;
-    String? hint;
-
-    const combo = _SecondaryAction(
+    const combo = _SmallAction(
       icon: Icons.restaurant_menu_rounded,
-      title: 'منيو كامل',
-      subtitle: 'شوربة + طبق رئيسي + طبق جانبي',
+      label: 'منيو كامل',
+      semantics: 'منيو كامل: شوربة وطبق رئيسي وطبق جانبي بالذكاء الاصطناعي',
       route: '/ai?combo=1',
     );
 
-    if (picked == 0) {
-      hint = 'أو اختار المكونات اللي عندك من فوق، ونقولك تطبخ إيه';
-      primary = PrimaryCta(
-        label: 'اقترحلي أكلة',
-        icon: Icons.auto_awesome,
-        onTap: () => context.push('/ai?open=1'),
-      );
-      secondary = combo;
-    } else if (matches > 0) {
-      primary = PrimaryCta(
-        label: 'وريني الأكلات',
-        badge: arNum(matches),
-        icon: Icons.restaurant_rounded,
-        onTap: () => context.push('/suggestions'),
-      );
-      secondary = const _SecondaryAction(
-        icon: Icons.auto_awesome,
-        title: 'أفكار جديدة بالذكاء الاصطناعي',
-        subtitle: 'أكلات تانية بالمكونات اللي اخترتها',
-        route: '/ai',
-      );
-    } else {
-      primary = PrimaryCta(
-        label: 'اقترحلي بالمكونات دي',
-        icon: Icons.auto_awesome,
-        onTap: () => context.push('/ai'),
-      );
-      secondary = combo;
-    }
+    final (Widget primary, Widget secondary) = switch ((picked, matches)) {
+      (0, _) => (
+          PrimaryCta(
+            compact: true,
+            label: 'اقترحلي أكلة',
+            icon: Icons.auto_awesome,
+            onTap: () => context.push('/ai?open=1'),
+          ),
+          combo,
+        ),
+      (_, > 0) => (
+          PrimaryCta(
+            compact: true,
+            label: 'وريني الأكلات',
+            badge: arNum(matches),
+            icon: Icons.restaurant_rounded,
+            onTap: () => context.push('/suggestions'),
+          ),
+          const _SmallAction(
+            icon: Icons.auto_awesome,
+            label: 'أفكار AI',
+            semantics: 'أكلات تانية بالذكاء الاصطناعي بالمكونات اللي اخترتها',
+            route: '/ai',
+          ),
+        ),
+      _ => (
+          PrimaryCta(
+            compact: true,
+            label: 'اقترحلي بالمكونات دي',
+            icon: Icons.auto_awesome,
+            onTap: () => context.push('/ai'),
+          ),
+          combo,
+        ),
+    };
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: Row(
         children: [
-          if (hint != null) ...[
-            Text(hint, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.muted)),
-            const SizedBox(height: 8),
-          ],
-          primary,
-          const SizedBox(height: 8),
+          Expanded(child: primary),
+          const SizedBox(width: 10),
           secondary,
         ],
       ),
@@ -403,64 +448,54 @@ class _BottomActions extends StatelessWidget {
   }
 }
 
-/// A full-width second choice: icon, what it is, and one line saying what you get.
-class _SecondaryAction extends StatelessWidget {
-  const _SecondaryAction({
+/// The small second choice next to the main button: icon over a short word.
+class _SmallAction extends StatelessWidget {
+  const _SmallAction({
     required this.icon,
-    required this.title,
-    required this.subtitle,
+    required this.label,
+    required this.semantics,
     required this.route,
   });
 
   final IconData icon;
-  final String title;
-  final String subtitle;
+  final String label;
+  final String semantics;
   final String route;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final radius = BorderRadius.circular(20);
+    final radius = BorderRadius.circular(18);
+    // Deep green in light mode, surface in dark (like the mockup).
+    final bg = p.isDark ? p.surface : const Color(0xFF173B2C);
+    final fg = p.isDark ? p.text : AppColors.white;
     return Semantics(
       button: true,
-      label: '$title: $subtitle',
+      label: semantics,
       excludeSemantics: true,
       child: Material(
-        color: p.surface,
-        borderRadius: radius,
+        color: bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: p.isDark ? BorderSide(color: p.border) : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: radius,
           onTap: () => context.push(route),
-          child: Container(
-            height: 58,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
-            child: Row(
+          child: SizedBox(
+            width: 92,
+            height: 56,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(color: p.limeTint, shape: BoxShape.circle),
-                  child: Icon(icon, size: 20, color: p.limeText),
+                Icon(icon, size: 22, color: p.isDark ? p.accent : AppColors.lime),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label,
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
-                      Text(subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.5, color: p.muted)),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_left_rounded, color: p.subtle),
               ],
             ),
           ),
@@ -473,123 +508,7 @@ class _SecondaryAction extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Scene
 
-/// Cream kitchen wall with soft green "plants" in the corners.
-class _KitchenBackground extends StatelessWidget {
-  const _KitchenBackground();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    Widget blob(Alignment a, double size, Color c) => Align(
-          alignment: a,
-          child: IgnorePointer(
-            child: Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [c, c.withValues(alpha: 0)]),
-              ),
-            ),
-          ),
-        );
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: p.isDark
-              ? const [Color(0xFF15140F), Color(0xFF0E0E0C)]
-              : const [Color(0xFFFCF7EF), Color(0xFFF7EEE1), Color(0xFFF3E8D9)],
-        ),
-      ),
-      child: Stack(
-        children: [
-          blob(const Alignment(1.25, -1.05), 300, p.backGlow),
-          blob(const Alignment(-1.3, -0.9), 260, p.backGlow.withValues(alpha: 0.18)),
-          blob(const Alignment(1.3, 1.1), 260, p.backGlow.withValues(alpha: 0.16)),
-          blob(const Alignment(-1.3, 1.1), 240, p.backGlow.withValues(alpha: 0.16)),
-        ],
-      ),
-    );
-  }
-}
-
-/// Header, title, the chef-hat picture on a wooden counter, and the meal pills.
-class _TopScene extends StatelessWidget {
-  const _TopScene({required this.meal, required this.onMeal});
-
-  final Meal meal;
-  final ValueChanged<Meal> onMeal;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Wooden counter behind the meal pills.
-        Positioned(
-          left: -20,
-          right: -20,
-          bottom: -12,
-          height: 118,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: p.isDark
-                      ? const [Color(0x00000000), Color(0x553A2A1A), Color(0x443A2A1A), Color(0x00000000)]
-                      : const [Color(0x00EFD9B6), Color(0xFFEFD7B0), Color(0xFFE4C291), Color(0x00F3E8D9)],
-                  stops: const [0, 0.22, 0.75, 1],
-                ),
-              ),
-            ),
-          ),
-        ),
-        // Chef hat + tomatoes on the board (left edge of the screen).
-        Positioned(
-          left: -20,
-          bottom: 52,
-          width: 138,
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: p.isDark ? 0.85 : 1,
-              child: Image.asset('assets/images/hero_chef.png', fit: BoxFit.contain),
-            ),
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const _Header(),
-            const SizedBox(height: 30),
-            Padding(
-              // Leave room for the picture on the left.
-              padding: const EdgeInsetsDirectional.only(end: 84),
-              child: _Title(meal: meal),
-            ),
-            const SizedBox(height: 26),
-            Row(
-              children: [
-                for (final m in Meal.values) ...[
-                  Expanded(
-                    child: _MealPill(meal: m, selected: m == meal, onTap: () => onMeal(m)),
-                  ),
-                  if (m != Meal.values.last) const SizedBox(width: 10),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
+/// "أهلاً بيك 👋" with the menu and theme buttons.
 class _Header extends ConsumerWidget {
   const _Header();
 
@@ -600,31 +519,26 @@ class _Header extends ConsumerWidget {
 
     return Row(
       children: [
-        // Logo only (no title text).
-        Semantics(
-          label: 'نطبخ إيه النهارده؟',
-          image: true,
-          child: Container(
-            width: 54,
-            height: 54,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: p.isDark ? p.surface : const Color(0xF2FFFFFF),
-              shape: BoxShape.circle,
-              border: Border.all(color: p.border),
-              boxShadow: p.isDark
-                  ? null
-                  : const [BoxShadow(color: Color(0x14000000), blurRadius: 14, offset: Offset(0, 4))],
-            ),
-            child: ClipOval(
-              child: Image.asset('assets/images/logo_chef.png', fit: BoxFit.cover),
-            ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('أهلاً بيك 👋',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.3, color: p.text)),
+              const SizedBox(height: 2),
+              Text('جاهز تختار وجبتك النهارده؟',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: p.muted)),
+            ],
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
         // "منيو النهارده" with how many dishes it has.
         _MenuButton(count: ref.watch(menuProvider).dishes.length),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         _RoundButton(
           icon: p.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
           tooltip: p.isDark ? 'الوضع الفاتح' : 'الوضع الداكن',
@@ -662,12 +576,12 @@ class _MenuButton extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.green,
+                  color: p.accent2,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: p.bg, width: 1.5),
                 ),
                 child: Text(arNum(count),
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.white)),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.white)),
               ),
             ),
           ),
@@ -676,6 +590,7 @@ class _MenuButton extends StatelessWidget {
   }
 }
 
+/// Header button: a 46px circle, surface color, soft border.
 class _RoundButton extends StatelessWidget {
   const _RoundButton({required this.icon, required this.tooltip, required this.onTap});
 
@@ -688,168 +603,122 @@ class _RoundButton extends StatelessWidget {
     final p = context.palette;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: p.isDark ? p.surface : const Color(0xFFF1E9DD),
-        shape: CircleBorder(side: BorderSide(color: p.border)),
-        elevation: p.isDark ? 0 : 2,
-        shadowColor: const Color(0x33000000),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(width: 52, height: 52, child: Icon(icon, color: p.text, size: 26)),
+      child: DecoratedBox(
+        decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: p.shadow),
+        child: Material(
+          color: p.surface,
+          shape: CircleBorder(side: BorderSide(color: p.border)),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(width: 46, height: 46, child: Icon(icon, color: p.text, size: 22)),
+          ),
         ),
       ),
     );
   }
 }
 
-class _Title extends StatelessWidget {
-  const _Title({required this.meal});
+/// Food photo with "اكتشف وجبتك" and "تتغدى إيه النهارده؟" on a dark fade.
+class _HeroBanner extends StatelessWidget {
+  const _HeroBanner({required this.meal});
 
   final Meal meal;
 
   String get _verb => switch (meal) {
-        Meal.breakfast => 'نفطر',
-        Meal.lunch => 'نتغدى',
-        Meal.dinner => 'نتعشى',
+        Meal.breakfast => 'تفطر',
+        Meal.lunch => 'تتغدى',
+        Meal.dinner => 'تتعشى',
+      };
+
+  String get _photo => switch (meal) {
+        Meal.breakfast => 'assets/images/hero_breakfast.jpg',
+        Meal.lunch => 'assets/images/hero_lunch.jpg',
+        Meal.dinner => 'assets/images/hero_dinner.jpg',
       };
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final green = p.isDark ? AppColors.lime : AppColors.green;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Stack(
-          clipBehavior: Clip.none,
+    final radius = BorderRadius.circular(26);
+    return Container(
+      height: 230,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: p.isDark ? null : const [BoxShadow(color: Color(0x26172033), blurRadius: 24, offset: Offset(0, 10))],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: '$_verb إيه '),
-                    TextSpan(text: 'النهارده؟', style: TextStyle(color: green)),
-                  ],
-                ),
-                style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800, height: 1.25, color: p.text),
+            // Each meal has its own photo; a soft cross-fade when it changes.
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 350),
+              child: Image.asset(
+                _photo,
+                key: ValueKey(_photo),
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: double.infinity,
               ),
             ),
-            // Little "spark" strokes at the start of the title.
-            PositionedDirectional(
-              start: -16,
-              top: -14,
-              child: CustomPaint(size: const Size(26, 22), painter: _SparkPainter(green)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.3, 0.62, 1],
+                  colors: [Color(0x00000000), Color(0x660B0E17), Color(0xE60B0E17)],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xB3163A28),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: AppColors.lime.withValues(alpha: 0.55)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome, size: 15, color: AppColors.lime),
+                        SizedBox(width: 6),
+                        Text('اكتشف وجبتك',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.lime)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text('$_verb إيه النهارده؟',
+                        maxLines: 1,
+                        style: const TextStyle(
+                            fontSize: 28, fontWeight: FontWeight.w700, height: 1.25, color: AppColors.white)),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'اختار مكوناتك وسيب علينا اقتراح الوجبة المناسبة.',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, height: 1.5, color: AppColors.onPhotoMuted),
+                  ),
+                ],
+              ),
             ),
           ],
-        ),
-        const SizedBox(height: 6),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            'قولّي عندك إيه، بالطريقة اللي تحبها.',
-            maxLines: 1,
-            style: TextStyle(fontSize: 18, color: p.subtle),
-          ),
-        ),
-        const SizedBox(height: 4),
-        CustomPaint(size: const Size(150, 10), painter: _SwooshPainter(green)),
-      ],
-    );
-  }
-}
-
-class _SparkPainter extends CustomPainter {
-  _SparkPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(size.width * 0.15, size.height * 0.95), Offset(size.width * 0.05, size.height * 0.35), paint);
-    canvas.drawLine(Offset(size.width * 0.45, size.height * 0.85), Offset(size.width * 0.55, size.height * 0.1), paint);
-    canvas.drawLine(Offset(size.width * 0.7, size.height * 0.95), Offset(size.width, size.height * 0.6), paint);
-  }
-
-  @override
-  bool shouldRepaint(_SparkPainter old) => old.color != color;
-}
-
-class _SwooshPainter extends CustomPainter {
-  _SwooshPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(size.width * 0.1, size.height * 0.75)
-      ..quadraticBezierTo(size.width * 0.5, size.height * 0.05, size.width * 0.95, size.height * 0.5);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SwooshPainter old) => old.color != color;
-}
-
-class _MealPill extends StatelessWidget {
-  const _MealPill({required this.meal, required this.selected, required this.onTap});
-
-  final Meal meal;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final bg = selected ? AppColors.green : (p.isDark ? p.surface : const Color(0xFFFBF5EC));
-    final fg = selected ? Colors.white : p.text;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(32),
-        elevation: selected ? 4 : 1.5,
-        shadowColor: selected ? const Color(0x663F8A2A) : const Color(0x22000000),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(32),
-          onTap: onTap,
-          child: Container(
-            height: 62,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: selected ? AppColors.greenDeep : p.border),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    meal.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: fg),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(meal.icon, color: fg, size: 24),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -859,105 +728,66 @@ class _MealPill extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Input
 
-class _ModeSwitch extends StatelessWidget {
-  const _ModeSwitch({required this.mode, required this.onChanged});
+/// Shows "صورة" (pick ingredients from a photo) in the input switch.
+const kPhotoInputEnabled = false;
+
+/// Type or talk: small icon segments next to "اختار مكوناتك".
+class _ModeToggle extends StatelessWidget {
+  const _ModeToggle({required this.mode, required this.onChanged});
 
   final InputMode mode;
   final ValueChanged<InputMode> onChanged;
 
   static const _labels = {
-    InputMode.pick: 'اختار بنفسي',
-    InputMode.voice: 'الكلام',
+    InputMode.pick: 'اكتب أو اختار',
+    InputMode.voice: 'قول بالصوت',
     InputMode.photo: 'صورة',
   };
 
   static const _icons = {
-    InputMode.pick: Icons.check_rounded,
-    InputMode.voice: Icons.mic_rounded,
-    InputMode.photo: Icons.photo_camera_rounded,
+    InputMode.pick: Icons.keyboard_alt_outlined,
+    InputMode.voice: Icons.mic_none_rounded,
+    InputMode.photo: Icons.photo_camera_outlined,
   };
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final modes = InputMode.values;
-    final children = <Widget>[];
-
-    for (var i = 0; i < modes.length; i++) {
-      final m = modes[i];
-      final selected = m == mode;
-      children.add(
-        Expanded(
-          // The selected pill gets more room (its label + check circle are wider).
-          flex: selected ? 14 : 10,
-          child: Semantics(
-            button: true,
-            selected: selected,
-            child: GestureDetector(
-              onTap: () => onChanged(m),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                height: 58,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.lime : Colors.transparent,
-                  borderRadius: BorderRadius.circular(29),
-                  boxShadow: selected
-                      ? const [BoxShadow(color: Color(0x33A9CF45), blurRadius: 12, offset: Offset(0, 3))]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (selected)
-                      Container(
-                        width: 26,
-                        height: 26,
-                        decoration: const BoxDecoration(color: AppColors.ink, shape: BoxShape.circle),
-                        child: const Icon(Icons.check_rounded, size: 17, color: AppColors.lime),
-                      )
-                    else
-                      Icon(_icons[m], size: 22, color: p.text),
-                    const SizedBox(width: 6),
-                    // Shrinks on narrow phones instead of cutting the word.
-                    Flexible(
-                      child: FittedBox(
-                       fit: BoxFit.scaleDown,
-                       child: Text(
-                        _labels[m]!,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                          color: selected ? AppColors.ink : p.text,
-                        ),
-                       ),
-                      ),
+    // The photo option is hidden for now (set kPhotoInputEnabled to bring it back).
+    final modes = [
+      for (final m in InputMode.values)
+        if (m != InputMode.photo || kPhotoInputEnabled) m
+    ];
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final m in modes)
+            Tooltip(
+              message: _labels[m]!,
+              child: Semantics(
+                button: true,
+                selected: m == mode,
+                label: _labels[m],
+                child: GestureDetector(
+                  onTap: () => onChanged(m),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 44,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: m == mode ? p.accent : Colors.transparent,
+                      borderRadius: BorderRadius.circular(11),
                     ),
-                  ],
+                    child: Icon(_icons[m], size: 20, color: m == mode ? AppColors.ink : p.muted),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      );
-      if (i < modes.length - 1 && m != mode && modes[i + 1] != mode) {
-        children.add(Container(width: 1, height: 30, color: p.borderStrong));
-      }
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: p.isDark ? p.surface : const Color(0xFFF5EEE4),
-        borderRadius: BorderRadius.circular(36),
-        border: Border.all(color: p.border),
-        boxShadow: p.isDark
-            ? null
-            : const [BoxShadow(color: Color(0x12000000), blurRadius: 16, offset: Offset(0, 6))],
+        ],
       ),
-      child: Row(children: children),
     );
   }
 }
@@ -1000,14 +830,10 @@ class _SearchBox extends StatelessWidget {
         TextField(
           controller: controller,
           onChanged: onQuery,
-          style: TextStyle(fontSize: 17, color: p.text),
+          style: TextStyle(fontSize: 15, color: p.text),
           decoration: InputDecoration(
-            hintText: 'دوّر على مكون… مثل الفراخ أو الطماطم',
-            hintStyle: TextStyle(color: p.muted, fontSize: 16),
-            prefixIcon: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 14, end: 6),
-              child: Icon(Icons.search_rounded, color: p.text, size: 28),
-            ),
+            hintText: 'دوّر على مكون…',
+            prefixIcon: Icon(Icons.search_rounded, color: p.muted, size: 22),
             suffixIcon: query.isEmpty
                 ? null
                 : IconButton(
@@ -1018,17 +844,10 @@ class _SearchBox extends StatelessWidget {
                       onQuery('');
                     },
                   ),
-            filled: true,
-            fillColor: p.isDark ? p.surface : const Color(0xFFF5EEE4),
-            contentPadding: const EdgeInsets.symmetric(vertical: 20),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(34),
-              borderSide: BorderSide(color: p.border),
-            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(34),
-              borderSide: BorderSide(color: p.limeText, width: 1.5),
-            ),
+                borderRadius: BorderRadius.circular(26), borderSide: BorderSide(color: p.accent2, width: 1.5)),
           ),
         ),
         if (query.isNotEmpty) ...[
@@ -1056,34 +875,9 @@ class _SearchBox extends StatelessWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Row(
-      children: [
-        Icon(icon, size: 22, color: p.text),
-        const SizedBox(width: 8),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(text, maxLines: 1, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.text)),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// "المكونات المختارة" with a count badge and removable lime chips.
-class _SelectedCard extends StatelessWidget {
-  const _SelectedCard({required this.selected, required this.emoji, required this.images, required this.onRemove});
+/// What's picked so far, as removable lime chips.
+class _SelectedChips extends StatelessWidget {
+  const _SelectedChips({required this.selected, required this.emoji, required this.images, required this.onRemove});
 
   final Set<String> selected;
   final Map<String, String> emoji;
@@ -1094,70 +888,23 @@ class _SelectedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final count = selected.length;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(
-        color: p.isDark ? p.surface : const Color(0xE6FFFCF7),
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: p.border),
-        boxShadow: p.isDark
-            ? null
-            : const [BoxShadow(color: Color(0x10000000), blurRadius: 18, offset: Offset(0, 6))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: _SectionTitle(icon: Icons.grid_view_rounded, text: 'المكونات المختارة'),
-              ),
-              const SizedBox(width: 8),
-              // No badge until something is picked.
-              if (count > 0)
-              Container(
-                height: 38,
-                padding: const EdgeInsetsDirectional.only(start: 12, end: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.lime,
-                  borderRadius: BorderRadius.circular(19),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      count == 1 ? 'مكون واحد' : '${arNum(count)} مكونات',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(color: AppColors.ink, shape: BoxShape.circle),
-                      child: const Icon(Icons.check_rounded, size: 18, color: AppColors.lime),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (selected.isEmpty)
-            Text(
-              'لسه مختارتش حاجة. دوّر على مكون أو اختار من الأقسام اللي فوق.',
-              style: TextStyle(fontSize: 15, height: 1.5, color: p.muted),
-            )
-          else
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final i in selected)
-                  _SelectedChip(label: i, emoji: emoji[i], image: images[i], onRemove: () => onRemove(i)),
-              ],
-            ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          count == 1 ? 'اخترت مكون واحد' : 'اخترت ${arNum(count)} مكونات',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.muted),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final i in selected)
+              _SelectedChip(label: i, emoji: emoji[i], image: images[i], onRemove: () => onRemove(i)),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -1172,45 +919,45 @@ class _SelectedChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
-      height: 52,
-      padding: const EdgeInsetsDirectional.only(start: 18, end: 8),
+      height: 40,
+      padding: const EdgeInsetsDirectional.only(start: 14, end: 6),
       decoration: BoxDecoration(
-        color: AppColors.lime,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: const [BoxShadow(color: Color(0x22A9CF45), blurRadius: 8, offset: Offset(0, 3))],
+        color: p.accent,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.ink)),
+          Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.ink)),
           if (image != null) ...[
             const SizedBox(width: 8),
             ClipOval(
               child: AppImage(
                 path: image,
-                width: 34,
-                height: 34,
+                width: 26,
+                height: 26,
                 fallback: emoji == null
-                    ? const SizedBox(width: 34, height: 34)
-                    : Center(child: Text(emoji!, style: const TextStyle(fontSize: 24))),
+                    ? const SizedBox(width: 26, height: 26)
+                    : Center(child: Text(emoji!, style: const TextStyle(fontSize: 18))),
               ),
             ),
           ] else if (emoji != null) ...[
             const SizedBox(width: 8),
-            Text(emoji!, style: const TextStyle(fontSize: 24)),
+            Text(emoji!, style: const TextStyle(fontSize: 18)),
           ],
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Semantics(
             button: true,
             label: 'شيل $label',
             child: GestureDetector(
               onTap: onRemove,
               child: Container(
-                width: 28,
-                height: 28,
+                width: 26,
+                height: 26,
                 decoration: const BoxDecoration(color: AppColors.ink, shape: BoxShape.circle),
-                child: const Icon(Icons.close_rounded, size: 17, color: AppColors.lime),
+                child: Icon(Icons.close_rounded, size: 16, color: p.accent),
               ),
             ),
           ),
@@ -1245,7 +992,9 @@ class _CategoryPicture extends ConsumerWidget {
   }
 }
 
-class _CategoryTile extends StatelessWidget {
+/// A group as a photo tile: the uploaded photo (or built-in picture) with
+/// its name at the bottom; a green count badge when something is picked.
+class _CategoryTile extends ConsumerWidget {
   const _CategoryTile({required this.category, required this.count, required this.onTap});
 
   final IngredientCategory category;
@@ -1253,60 +1002,80 @@ class _CategoryTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
+    final radius = BorderRadius.circular(18);
+    final uploaded = ref.watch(catalogProvider.select((c) => c.categoryImages[category]));
+    // Built-in pictures fill the tile like photos; emojis only when there's none.
+    final builtIn = category.image != null
+        ? Image.asset(category.image!, fit: BoxFit.cover)
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 34),
+            child: Center(child: FittedBox(child: Text(category.emojis, style: const TextStyle(fontSize: 36)))),
+          );
+    final photo = uploaded != null || category.image != null;
     return Semantics(
       button: true,
-      label: category.label,
+      label: count > 0 ? '${category.label}: ${arNum(count)}' : category.label,
+      excludeSemantics: true,
       child: Material(
-        color: p.isDark ? p.surface : category.tint,
-        borderRadius: BorderRadius.circular(26),
-        elevation: p.isDark ? 0 : 1.5,
-        shadowColor: const Color(0x22000000),
+        color: p.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: count > 0 ? p.accent2 : p.border, width: count > 0 ? 2 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(26),
           onTap: onTap,
-          child: Container(
-            height: 124,
-            padding: const EdgeInsets.fromLTRB(6, 8, 6, 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: count > 0 ? AppColors.green : const Color(0x80FFFFFF), width: count > 0 ? 2 : 1),
-            ),
+          child: SizedBox(
+            height: 112,
             child: Stack(
+              fit: StackFit.expand,
               children: [
-                Column(
-                  children: [
-                    Expanded(child: _CategoryPicture(category: category, emojiSize: 40)),
-                    const SizedBox(height: 6),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            category.label,
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text),
-                          ),
-                          const SizedBox(width: 5),
-                          Icon(category.icon, size: 18, color: category.iconColor),
-                        ],
+                if (uploaded != null)
+                  AppImage(path: uploaded, fit: BoxFit.cover, fallback: builtIn)
+                else
+                  builtIn,
+                if (photo)
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.45, 1],
+                        colors: [Color(0x00000000), Color(0xD90B0E17)],
                       ),
                     ),
-                  ],
+                  ),
+                Positioned(
+                  left: 6,
+                  right: 6,
+                  bottom: 8,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      category.label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: photo ? AppColors.white : p.text,
+                      ),
+                    ),
+                  ),
                 ),
                 if (count > 0)
                   PositionedDirectional(
-                    top: 0,
-                    end: 0,
+                    top: 6,
+                    end: 6,
                     child: Container(
-                      width: 24,
-                      height: 24,
+                      width: 22,
+                      height: 22,
                       alignment: Alignment.center,
-                      decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: p.accent2, shape: BoxShape.circle),
                       child: Text(
                         arNum(count),
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
                       ),
                     ),
                   ),
@@ -1383,8 +1152,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
               style: TextStyle(fontSize: 16, color: p.text),
               decoration: InputDecoration(
                 hintText: 'دوّر في ${category.title}…',
-                hintStyle: TextStyle(color: p.muted),
-                prefixIcon: Icon(Icons.search_rounded, color: p.text),
+                prefixIcon: Icon(Icons.search_rounded, color: p.muted),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
@@ -1395,17 +1163,6 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
                           setState(() => _query = '');
                         },
                       ),
-                filled: true,
-                fillColor: p.isDark ? p.surface : const Color(0xFFF5EEE4),
-                contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(28),
-                  borderSide: BorderSide(color: p.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(28),
-                  borderSide: BorderSide(color: p.limeText, width: 1.5),
-                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -1458,9 +1215,6 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
             FilledButton(
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(54),
-                backgroundColor: AppColors.green,
-                foregroundColor: Colors.white,
-                shape: const StadiumBorder(),
                 textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
               ),
               onPressed: () => Navigator.of(context).pop(),
@@ -1473,7 +1227,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
   }
 }
 
-/// Glass-looking card that holds the active input mode.
+/// Holds the voice/photo input inside "اختار مكوناتك" (the card is around it).
 class _InputCard extends StatelessWidget {
   const _InputCard({required this.child});
 
@@ -1483,26 +1237,8 @@ class _InputCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Container(
-      constraints: const BoxConstraints(minHeight: 0),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(34),
-        border: Border.all(color: p.borderStrong),
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [p.glassTop, p.glassBottom],
-        ),
-        boxShadow: p.isDark
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x0F000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 8),
-                ),
-              ],
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(18)),
       child: child,
     );
   }
@@ -1596,15 +1332,19 @@ class _VoiceCard extends StatelessWidget {
                   width: 76,
                   height: 76,
                   decoration: BoxDecoration(
-                    color: AppColors.lime,
+                    color: listening ? AppColors.skip : p.accent,
                     shape: BoxShape.circle,
                     boxShadow: [
-                      BoxShadow(color: p.limeGlow, blurRadius: 28),
+                      BoxShadow(
+                        color: (listening ? AppColors.skip : p.accent).withValues(alpha: 0.4),
+                        blurRadius: 24,
+                        offset: const Offset(0, 6),
+                      ),
                     ],
                   ),
                   // Stop button while listening (tap to finish early).
                   child: Icon(listening ? Icons.stop_rounded : Icons.mic_none_rounded,
-                      color: AppColors.ink, size: listening ? 34 : 30),
+                      color: listening ? AppColors.white : AppColors.ink, size: listening ? 34 : 30),
                 ),
               ),
             ),
@@ -1656,9 +1396,6 @@ class _PhotoCard extends StatelessWidget {
           FilledButton.icon(
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(54),
-              backgroundColor: AppColors.lime,
-              foregroundColor: AppColors.ink,
-              shape: const StadiumBorder(),
               textStyle:
                   const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),

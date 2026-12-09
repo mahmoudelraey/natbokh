@@ -71,6 +71,17 @@ public class UserController {
         return new HistoryDto(users.history(user).stream().map(this::toDto).toList());
     }
 
+    /**
+     * A cook by someone not logged in (header X-Device-Id: the app's anonymous id).
+     * Only counts on "الأكتر طبخاً النهارده"; log in to keep it in "وصفاتي".
+     */
+    @PostMapping("/cooked")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cookedAnonymously(@RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                  @Valid @RequestBody CookedRequest body, HttpServletRequest request) {
+        users.recordAnonymousCook(deviceId, request.getRemoteAddr(), body.dishId(), body.dish());
+    }
+
     @PostMapping("/me/cooked")
     @ResponseStatus(HttpStatus.CREATED)
     public CookedDto cooked(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,

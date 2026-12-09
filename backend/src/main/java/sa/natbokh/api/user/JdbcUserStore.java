@@ -87,21 +87,45 @@ public class JdbcUserStore implements UserStore {
 
     @Override
     public List<TrendingDish> mostCookedSince(Instant since, int limit) {
+        // Everyone who cooked today: accounts ("u…") and anonymous phones ("d…").
         return jdbc.query("""
+                WITH cooks AS (
+                        SELECT 'u' || user_id AS who, dish_id, dish_name, dish_json, cooked_at
+                          FROM cooked_dish WHERE cooked_at >= ?
+                        UNION ALL
+                        SELECT 'd' || device_id, dish_id, dish_name, dish_json, cooked_at
+                          FROM anonymous_cook WHERE cooked_at >= ?)
                 SELECT t.dish_id, t.cooks, latest.dish_name, latest.dish_json
-                  FROM (SELECT dish_id, COUNT(DISTINCT user_id) AS cooks, MAX(cooked_at) AS last_at
-                          FROM cooked_dish
-                         WHERE cooked_at >= ?
+                  FROM (SELECT dish_id, COUNT(DISTINCT who) AS cooks, MAX(cooked_at) AS last_at
+                          FROM cooks
                          GROUP BY dish_id
                          ORDER BY cooks DESC, last_at DESC
                          LIMIT ?) t
                   CROSS JOIN LATERAL (
-                        SELECT dish_name, dish_json FROM cooked_dish c
-                         WHERE c.dish_id = t.dish_id AND c.cooked_at >= ?
+                        SELECT dish_name, dish_json FROM cooks c
+                         WHERE c.dish_id = t.dish_id
                          ORDER BY c.cooked_at DESC LIMIT 1) latest
                  ORDER BY t.cooks DESC, t.last_at DESC
                 """, (rs, i) -> new TrendingDish(rs.getString("dish_id"), rs.getString("dish_name"),
                         rs.getString("dish_json"), rs.getInt("cooks")),
-                Timestamp.from(since), limit, Timestamp.from(since));
+                Timestamp.from(since), Timestamp.from(since), limit);
+    }
+
+    @Override
+    public boolean addAnonymousCook(String deviceId, String dishId, java.time.LocalDate day, String dishName,
+                                    String dishJson, String ip, Instant cookedAt) {
+        return jdbc.update("""
+                INSERT INTO anonymous_cook (device_id, dish_id, cook_day, dish_name, dish_json, ip, cooked_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (device_id, dish_id, cook_day) DO NOTHING
+                """, deviceId, dishId, java.sql.Date.valueOf(day), dishName, dishJson, ip,
+                Timestamp.from(cookedAt)) > 0;
+    }
+
+    @Override
+    public int anonymousCooksFrom(String ip, java.time.LocalDate day) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM anonymous_cook WHERE ip = ? AND cook_day = ?",
+                Integer.class, ip, java.sql.Date.valueOf(day));
+        return n == null ? 0 : n;
     }
 }

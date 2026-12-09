@@ -3,6 +3,12 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Voice input ("الكلام"): the phone's speech recognition needs the mic. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Cook timer: rings when time is up even if the phone is locked.
+         POST_NOTIFICATIONS is asked when the first timer starts (Android 13+);
+         exact alarms are used when allowed, else Android rings as close as it can. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
 
     <!-- usesCleartextTraffic: allows plain http:// (the server has no domain/HTTPS yet).
          Remove it once the API is on https://. -->
@@ -33,6 +39,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Shows the cook timer's scheduled "الوقت خلص" notification. -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <!-- AdMob App ID: set by android/app/build.gradle.kts (test ID unless ADMOB_APP_ID is given). -->

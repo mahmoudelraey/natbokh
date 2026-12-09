@@ -5,18 +5,20 @@ import 'package:flutter/material.dart';
 import '../app/theme.dart';
 import 'app_image.dart';
 
-/// Round outlined icon button (close, filters, undo...).
+/// Header icon button (close, back, filters, undo…): a rounded square,
+/// filled with the surface color. (Name kept from the old round version.)
 class CircleIconButton extends StatelessWidget {
   const CircleIconButton({
     super.key,
     required this.icon,
     required this.onTap,
     required this.tooltip,
-    this.size = 48,
+    this.size = 46,
     this.background,
     this.iconColor,
     this.bordered = true,
     this.glow,
+    this.round = false,
   });
 
   final IconData icon;
@@ -27,33 +29,39 @@ class CircleIconButton extends StatelessWidget {
   final Color? iconColor;
   final bool bordered;
 
-  /// Optional colored glow (used by the lime "like" button).
+  /// Optional colored glow.
   final Color? glow;
+
+  /// A round action button (play, next step…) instead of a header square.
+  final bool round;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    // Big old sizes (56–60) were for round buttons; squares look right smaller.
+    final side = round || size <= 50 ? size : 48.0;
+    final radius = BorderRadius.circular(round ? side / 2 : side * 0.3);
     return Tooltip(
       message: tooltip,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: glow == null
-              ? null
-              : [BoxShadow(color: glow!, blurRadius: 28, spreadRadius: 1)],
+          borderRadius: radius,
+          boxShadow: glow == null ? null : [BoxShadow(color: glow!, blurRadius: 24, spreadRadius: 1)],
         ),
         child: Material(
-          color: background ?? Colors.transparent,
-          shape: CircleBorder(
-            side: bordered ? BorderSide(color: p.borderStrong) : BorderSide.none,
+          color: background ?? p.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: bordered ? BorderSide(color: p.border) : BorderSide.none,
           ),
           child: InkWell(
-            customBorder: const CircleBorder(),
+            borderRadius: radius,
             onTap: onTap,
             child: SizedBox(
-              width: size,
-              height: size,
-              child: Icon(icon, color: iconColor ?? p.text, size: size * 0.42),
+              width: side,
+              height: side,
+              child: Icon(icon,
+                  color: onTap == null ? p.borderStrong : (iconColor ?? p.text), size: side * 0.46),
             ),
           ),
         ),
@@ -62,7 +70,7 @@ class CircleIconButton extends StatelessWidget {
   }
 }
 
-/// Frosted-glass circle button, used on top of photos.
+/// Frosted-glass rounded-square button, used on top of photos.
 class GlassCircleButton extends StatelessWidget {
   const GlassCircleButton({
     super.key,
@@ -81,13 +89,15 @@ class GlassCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: ClipOval(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.3),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
           child: Material(
-            color: const Color(0x40FFFFFF),
-            shape: const CircleBorder(
-              side: BorderSide(color: Color(0x4DFFFFFF)),
+            color: const Color(0x4D0F1320),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(size * 0.3),
+              side: const BorderSide(color: Color(0x40FFFFFF)),
             ),
             child: InkWell(
               onTap: onTap,
@@ -188,7 +198,7 @@ class SelectPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final selBg = tone == PillTone.lime ? AppColors.lime : p.contrast;
+    final selBg = tone == PillTone.lime ? p.accent : p.contrast;
     final selFg = tone == PillTone.lime ? AppColors.ink : p.onContrast;
 
     return Semantics(
@@ -203,7 +213,9 @@ class SelectPill extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? selBg : p.surface2,
             borderRadius: BorderRadius.circular(height / 2),
-            border: Border.all(color: selected ? selBg : p.border),
+            boxShadow: selected && tone == PillTone.lime && p.isDark
+                ? [BoxShadow(color: p.accent.withValues(alpha: 0.18), blurRadius: 14, offset: const Offset(0, 4))]
+                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -238,7 +250,7 @@ class SelectPill extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: compact ? 14 : 15,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     color: selected ? selFg : p.text,
                   ),
                 ),
@@ -251,8 +263,8 @@ class SelectPill extends StatelessWidget {
   }
 }
 
-/// Lime pill call-to-action with a glow, optional count badge,
-/// and a round dark arrow at the end.
+/// The main action of a screen: solid lime with dark icon and text and a
+/// soft glow. Gray when disabled.
 class PrimaryCta extends StatelessWidget {
   const PrimaryCta({
     super.key,
@@ -260,113 +272,90 @@ class PrimaryCta extends StatelessWidget {
     required this.onTap,
     this.badge,
     this.icon,
+    this.compact = false,
+    this.color,
   });
 
   final String label;
   final VoidCallback? onTap;
 
-  /// Small circle with a number shown after the label.
+  /// Small number shown after the label.
   final String? badge;
 
-  /// Optional icon at the far end (e.g. the magic wand on Home).
+  /// Icon before the label.
   final IconData? icon;
+
+  /// A bit shorter, for a row with another button.
+  final bool compact;
+
+  /// Button color (the theme's lime by default).
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final enabled = onTap != null;
-    final radius = BorderRadius.circular(40);
+    final radius = BorderRadius.circular(18);
+    final color = this.color ?? p.accent;
+    final bg = enabled ? color : p.surface2;
+    // Dark text on lime; white on any darker color passed in.
+    final fg = !enabled ? p.faint : (color.computeLuminance() > 0.5 ? AppColors.ink : AppColors.white);
 
-    return Opacity(
-      opacity: enabled ? 1 : 0.55,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: badge == null ? label : '$label ($badge)',
+      excludeSemantics: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
-          gradient: const LinearGradient(
-            begin: AlignmentDirectional.centerStart,
-            end: AlignmentDirectional.centerEnd,
-            colors: [AppColors.lime, Color(0xFFE2F6A2), AppColors.limeDark],
-            stops: [0, 0.45, 1],
-          ),
-          border: Border.all(color: const Color(0x99FFFFFF), width: 1.5),
           boxShadow: enabled
-              ? [
-                  BoxShadow(color: p.limeGlow, blurRadius: 28, spreadRadius: -4, offset: const Offset(0, 8)),
-                ]
+              ? [BoxShadow(color: color.withValues(alpha: p.isDark ? 0.22 : 0.45), blurRadius: 20, offset: const Offset(0, 8))]
               : null,
         ),
         child: Material(
-          type: MaterialType.transparency,
+          color: bg,
+          borderRadius: radius,
           child: InkWell(
             borderRadius: radius,
             onTap: onTap,
             child: SizedBox(
-              height: 72,
+              height: compact ? 56 : 58,
               child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: 10, end: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    // Arrow in a dark ring, like the design.
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0x33FFFFFF),
-                        border: Border.all(color: AppColors.ink, width: 2.5),
-                      ),
-                      child: const Icon(Icons.east_rounded, color: AppColors.ink, size: 26),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // Shrinks on narrow phones instead of "وريني الاقتراح…".
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (badge != null) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              constraints: const BoxConstraints(minWidth: 28),
-                              height: 28,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: AppColors.ink.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(15),
-                              ),
-                              child: Text(
-                                badge!,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
+                    if (icon != null) ...[
+                      Icon(icon, color: fg, size: 22),
+                      const SizedBox(width: 8),
+                    ],
+                    // Shrinks on narrow phones instead of cutting the label.
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(fontSize: compact ? 16 : 17, fontWeight: FontWeight.w700, color: fg),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    // Same width either way so the label stays centered.
-                    SizedBox(
-                      width: 28,
-                      child: icon == null ? null : Icon(icon, color: AppColors.ink, size: 26),
-                    ),
+                    if (badge != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        constraints: const BoxConstraints(minWidth: 26),
+                        height: 26,
+                        padding: const EdgeInsets.symmetric(horizontal: 7),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: fg.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(badge!,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: fg)),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -374,6 +363,61 @@ class PrimaryCta extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A standard card: surface color, rounded corners, soft border; a soft
+/// shadow in light mode only.
+class AppCard extends StatelessWidget {
+  const AppCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.radius = 22});
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: p.border),
+        boxShadow: p.shadow,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Section title: a small icon, the title, and an optional action at the end.
+class SectionHeader extends StatelessWidget {
+  const SectionHeader({super.key, required this.title, this.icon, this.trailing, this.size = 19});
+
+  final String title;
+  final IconData? icon;
+  final Widget? trailing;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 22, color: p.text),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: p.text)),
+        ),
+        if (trailing != null) trailing!,
+      ],
     );
   }
 }

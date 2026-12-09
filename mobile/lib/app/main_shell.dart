@@ -23,20 +23,27 @@ class MainShell extends StatelessWidget {
     return Scaffold(
       body: shell,
       bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: p.border))),
+        decoration: BoxDecoration(
+          color: p.surface,
+          border: Border(top: BorderSide(color: p.border)),
+          boxShadow: p.isDark ? null : const [BoxShadow(color: Color(0x0D172033), blurRadius: 20, offset: Offset(0, -4))],
+        ),
         child: NavigationBarTheme(
           data: NavigationBarThemeData(
             backgroundColor: p.surface,
-            indicatorColor: AppColors.lime,
-            height: 68,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            indicatorColor: p.accent,
+            indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            height: 70,
             labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
-                  fontSize: 13,
-                  fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600,
-                  color: states.contains(WidgetState.selected) ? p.text : p.muted,
+                  fontSize: 12,
+                  fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
+                  color: states.contains(WidgetState.selected) ? p.limeText : p.faint,
                 )),
             iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
                   size: 24,
-                  color: states.contains(WidgetState.selected) ? AppColors.ink : p.muted,
+                  color: states.contains(WidgetState.selected) ? AppColors.ink : p.faint,
                 )),
           ),
           child: NavigationBar(

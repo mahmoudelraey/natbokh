@@ -213,8 +213,6 @@ class _AccountCard extends StatelessWidget {
             FilledButton(
               onPressed: onLogin,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.lime,
-                foregroundColor: AppColors.ink,
                 textStyle: const TextStyle(fontWeight: FontWeight.w800),
               ),
               child: const Text('سجّل'),

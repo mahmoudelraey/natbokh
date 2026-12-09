@@ -12,13 +12,22 @@ import 'trending_state.dart';
 enum SaveCookedResult { saved, notLoggedIn, failed }
 
 /// The user cooked [dish] (finished cook mode, or skipped the steps because
-/// they already know them): tick it in "منيو النهارده" and save it in "وصفاتي"
-/// for a logged-in user. Uses the container, so it still finishes after the
+/// they already know them): tick it in "منيو النهارده", count it on "الأكتر
+/// طبخاً النهارده", and save it in "وصفاتي" for a logged-in user. Uses the container, so it still finishes after the
 /// page closes.
 Future<SaveCookedResult> saveCooked(ProviderContainer container, Dish dish) async {
   container.read(menuProvider.notifier).markCooked(dish.id);
   final session = container.read(sessionProvider);
-  if (session == null) return SaveCookedResult.notLoggedIn;
+  if (session == null) {
+    // Still counts on "الأكتر طبخاً النهارده"; only "وصفاتي" needs a login.
+    try {
+      await container.read(apiClientProvider).recordAnonymousCook(dish);
+      container.invalidate(trendingTodayProvider);
+    } catch (_) {
+      // Offline: just not counted.
+    }
+    return SaveCookedResult.notLoggedIn;
+  }
   try {
     await container.read(apiClientProvider).recordCooked(session.token, dish);
     container.invalidate(historyProvider);

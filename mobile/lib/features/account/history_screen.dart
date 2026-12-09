@@ -8,6 +8,7 @@ import '../../state/history_state.dart';
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
+import '../../widgets/dish_image.dart';
 
 /// Entries the user just swiped away (until the list reloads from the server).
 class _Hidden extends Notifier<Set<int>> {
@@ -161,7 +162,6 @@ class _CookedTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final dish = item.dish;
-    final color = dish?.cardColor ?? AppColors.lime;
 
     return Dismissible(
       key: ValueKey(item.id),
@@ -201,12 +201,7 @@ class _CookedTile extends ConsumerWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
-                  child: const Icon(Icons.restaurant_rounded, color: AppColors.white),
-                ),
+                DishThumb(dish: dish, size: 60),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

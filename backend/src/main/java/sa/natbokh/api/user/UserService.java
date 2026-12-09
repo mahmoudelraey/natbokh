@@ -45,6 +45,12 @@ public class UserService {
     /** The home screen asks on every open; the list only needs to be roughly fresh. */
     static final Duration TRENDING_CACHE = Duration.ofMinutes(2);
 
+    /** Anonymous cooks counted per network per day (many phones share one mobile IP). */
+    static final int ANONYMOUS_COOKS_PER_IP = 200;
+
+    /** The app's anonymous install id (same rule as the AI quota). */
+    private static final java.util.regex.Pattern DEVICE_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{8,64}");
+
     /** A dish on "الأكتر طبخاً النهارده". */
     public record Trending(DishDto dish, int cooks) {
     }
@@ -123,12 +129,7 @@ public class UserService {
      * an AI dish the server never saved.
      */
     public CookedEntry recordCooked(UserAccount user, String dishId, DishDto clientDish) {
-        if (dishId == null || dishId.isBlank() || dishId.length() > 80) {
-            throw new BadRequestException("الأكلة مش معروفة");
-        }
-        DishDto dish = findDish(dishId)
-                .or(() -> Optional.ofNullable(clientDish).filter(d -> dishId.equals(d.id())))
-                .orElseThrow(() -> new NotFoundException("الأكلة مش موجودة"));
+        DishDto dish = cookedDish(dishId, clientDish);
 
         Instant now = clock.instant();
         Optional<CookedEntry> recent = store.cookedSince(user.id(), now.minus(SAME_DISH_GAP), 20).stream()
@@ -143,7 +144,45 @@ public class UserService {
             name = name.substring(0, 120);
         }
         long id = store.addCooked(user.id(), dishId, name, copy, now);
+        trendingCache = null; // show the new cook on "الأكتر طبخاً النهارده" right away
         return new CookedEntry(id, dishId, name, copy, now);
+    }
+
+    /**
+     * A cook by someone who isn't logged in: counts on "الأكتر طبخاً النهارده" only,
+     * once per phone ({@code deviceId}, the app's anonymous id) per dish per day.
+     * Each network gets {@link #ANONYMOUS_COOKS_PER_IP} a day, against scripted spam.
+     */
+    public void recordAnonymousCook(String deviceId, String ip, String dishId, DishDto clientDish) {
+        if (deviceId == null || !DEVICE_ID.matcher(deviceId).matches()) {
+            throw new BadRequestException("الجهاز مش معروف");
+        }
+        DishDto dish = cookedDish(dishId, clientDish);
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, DAY_ZONE);
+        String network = ip == null ? "" : ip.length() > 64 ? ip.substring(0, 64) : ip;
+        if (store.anonymousCooksFrom(network, today) >= ANONYMOUS_COOKS_PER_IP) {
+            return; // quietly not counted
+        }
+        if (store.addAnonymousCook(deviceId, dishId, today, nameOf(dish), toJson(dish), network, now)) {
+            trendingCache = null;
+        }
+    }
+
+    /** The recipe on the server (catalog, or an AI dish that isn't rejected), else the app's copy of an AI dish. */
+    private DishDto cookedDish(String dishId, DishDto clientDish) {
+        if (dishId == null || dishId.isBlank() || dishId.length() > 80) {
+            throw new BadRequestException("الأكلة مش معروفة");
+        }
+        return findDish(dishId)
+                .or(() -> Optional.ofNullable(clientDish)
+                        .filter(d -> dishId.equals(d.id()) && dishId.startsWith("ai-")))
+                .orElseThrow(() -> new NotFoundException("الأكلة مش موجودة"));
+    }
+
+    private static String nameOf(DishDto dish) {
+        String name = dish.name() == null || dish.name().isBlank() ? "أكلة" : dish.name();
+        return name.length() > 120 ? name.substring(0, 120) : name;
     }
 
     /** Dishes cooked in the last {@link #HISTORY_WINDOW}, newest first. */
@@ -155,6 +194,7 @@ public class UserService {
         if (!store.deleteCooked(user.id(), entryId)) {
             throw new NotFoundException("مش لاقيين الأكلة دي في سجلك");
         }
+        trendingCache = null;
     }
 
     /**

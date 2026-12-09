@@ -294,6 +294,20 @@ class ApiClient {
     return CookedItem.fromJson(_accountJson(res) as Map<String, dynamic>);
   }
 
+  /// Not logged in: counts the cook on "الأكتر طبخاً النهارده" only (once per
+  /// phone per dish per day), by this install's anonymous id.
+  Future<void> recordAnonymousCook(Dish dish) async {
+    final res = await _send(_client.post(
+      Uri.parse('$baseUrl/api/v1/cooked'),
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Device-Id': await deviceId(),
+      },
+      body: jsonEncode({'dishId': dish.id, if (dish.id.startsWith('ai-')) 'dish': dish.toJson()}),
+    ));
+    if (res.statusCode >= 300) throw ApiException('anonymous cook ${res.statusCode}');
+  }
+
   Future<void> deleteCooked(String token, int id) async {
     final res = await _send(_client.delete(Uri.parse('$baseUrl/api/v1/me/cooked/$id'), headers: _auth(token)));
     if (res.statusCode == 204 || res.statusCode == 404) return;

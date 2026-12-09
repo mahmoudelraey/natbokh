@@ -12,6 +12,7 @@ import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
+import '../swipe/swipe_screen.dart';
 
 /// "اقتراحات ذكية": new recipes from the local AI model, based on what the
 /// user has. Opening an AI dish uses the same recipe and cook screens.
@@ -41,6 +42,10 @@ class _AiScreenState extends ConsumerState<AiScreen> {
     final p = context.palette;
     final ai = ref.watch(aiProvider);
     final kitchen = ref.watch(kitchenProvider);
+
+    // Single dishes: the same card deck as the saved-dish suggestions.
+    // (Full meals stay a list: each card is 2–3 dishes.)
+    if (!widget.combo) return _deck(ai);
 
     return Scaffold(
       body: SafeArea(
@@ -156,6 +161,60 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   }
 }
 
+extension on _AiScreenState {
+  void _refetch({bool force = false}) =>
+      ref.read(aiProvider.notifier).fetch(force: force, open: widget.open, combo: widget.combo);
+
+  Widget _deck(AiState ai) {
+    final busy = ai.status == AiStatus.loading || ai.loadingMore || ai.limitReached;
+    return DishDeck(
+      // A new answer starts again from the first card.
+      key: ValueKey(ai.requestKey),
+      feed: [for (final r in ai.results) DishItem(r.match, tag: r.tag)],
+      open: ai.open,
+      subtitle: widget.open ? '✨ اقتراحات ذكية · من غير مكونات' : '✨ اقتراحات ذكية بالمكونات اللي اخترتها',
+      onMealChanged: (_) => _refetch(),
+      extraAction: CircleIconButton(
+        icon: Icons.refresh_rounded,
+        tooltip: 'اقتراحات تانية',
+        size: 44,
+        // Disabled when today's AI limit is used up (it would replace the
+        // dishes on screen with an error).
+        onTap: busy ? null : () => _refetch(force: true),
+      ),
+      empty: switch (ai.status) {
+        AiStatus.error => _ErrorView(
+            message: ai.error ?? 'حصلت مشكلة',
+            onRetry: ai.limitReached ? null : () => _refetch(force: true),
+          ),
+        _ => const _Thinking(),
+      },
+      // After the last card: more dishes (they join the deck), or start over.
+      end: (restart) => SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 24),
+            if (ai.status == AiStatus.loading && ai.pending > 0)
+              const _StillThinking()
+            else if (ai.status == AiStatus.done)
+              _LoadMore(state: ai, onTap: () => ref.read(aiProvider.notifier).loadMore()),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: restart,
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+              child: const Text('رجّعني لأول كارت'),
+            ),
+            const SizedBox(height: 12),
+            const _Disclaimer(),
+            const AdBannerSlot(topPadding: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Thinking extends StatelessWidget {
   const _Thinking();
 
@@ -232,7 +291,6 @@ class _ErrorView extends StatelessWidget {
             style: OutlinedButton.styleFrom(
               foregroundColor: p.text,
               side: BorderSide(color: p.borderStrong),
-              shape: const StadiumBorder(),
             ),
           ),
         ],
@@ -265,7 +323,7 @@ class _AiDishCard extends StatelessWidget {
     final dish = match.dish;
     return Material(
       color: dish.cardColor,
-      borderRadius: BorderRadius.circular(30),
+      borderRadius: BorderRadius.circular(24),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -273,7 +331,7 @@ class _AiDishCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              DishCardImage(dish: dish, size: 96),
+              DishThumb(dish: dish, size: 96),
               const SizedBox(width: 14),
               Expanded(
                 child: Container(
@@ -396,35 +454,37 @@ class _MealCard extends ConsumerWidget {
           const SizedBox(height: 10),
           for (final d in dishes) ...[
             Material(
-              color: d.match.dish.cardColor,
+              color: p.surface2,
               borderRadius: BorderRadius.circular(18),
               child: InkWell(
                 borderRadius: BorderRadius.circular(18),
                 onTap: () => context.push('/recipe/${d.match.dish.id}'),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 14, 8),
                   child: Row(
                     children: [
+                      DishThumb(dish: d.match.dish, size: 56),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (d.course != null)
                               Text(d.course!,
-                                  style: const TextStyle(fontSize: 12, color: Color(0xFFE8E8EC))),
+                                  style: TextStyle(fontSize: 12, color: p.muted)),
                             Text(d.match.dish.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.white)),
+                                style: TextStyle(
+                                    fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
                           ],
                         ),
                       ),
                       if (menu.contains(d.match.dish.id))
-                        const Icon(Icons.check_circle_rounded, color: AppColors.white, size: 20)
+                        const Icon(Icons.check_circle_rounded, color: AppColors.cook, size: 22)
                       else
                         Text('${arNum(d.match.dish.minutes)} د',
-                            style: const TextStyle(fontSize: 13, color: Color(0xFFE8E8EC))),
+                            style: TextStyle(fontSize: 13, color: p.muted)),
                     ],
                   ),
                 ),
@@ -434,6 +494,7 @@ class _MealCard extends ConsumerWidget {
           ],
           const SizedBox(height: 4),
           PrimaryCta(
+            compact: true,
             label: allIn ? 'في منيو النهارده ✓' : 'أضف المنيو كله',
             icon: allIn ? Icons.restaurant_menu_rounded : Icons.playlist_add_rounded,
             onTap: allIn
