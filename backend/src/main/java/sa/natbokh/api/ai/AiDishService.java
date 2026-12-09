@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import sa.natbokh.api.images.ImageStorage;
 import sa.natbokh.api.settings.SettingsService;
 import sa.natbokh.api.service.NotFoundException;
 import sa.natbokh.api.web.dto.AiDtos.AdminAiDishDto;
@@ -12,6 +13,7 @@ import sa.natbokh.api.web.dto.AiDtos.FeedbackResult;
 import sa.natbokh.api.web.dto.Dtos.CookStepDto;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -27,14 +29,22 @@ public class AiDishService {
     /** Read on every vote: the admin can change the trust rules without a restart. */
     private final Supplier<AiProperties.Trust> trust;
 
+    /** Deletes photos of dishes that were removed or got new ones (null in tests). */
+    private final ImageStorage images;
+
     @Autowired
-    public AiDishService(AiDishStore store, SettingsService settings) {
-        this(store, () -> settings.current().trust());
+    public AiDishService(AiDishStore store, SettingsService settings, ImageStorage images) {
+        this(store, () -> settings.current().trust(), images);
     }
 
     AiDishService(AiDishStore store, Supplier<AiProperties.Trust> trust) {
+        this(store, trust, null);
+    }
+
+    AiDishService(AiDishStore store, Supplier<AiProperties.Trust> trust, ImageStorage images) {
         this.store = store;
         this.trust = trust;
+        this.images = images;
     }
 
     public FeedbackResult feedback(String dishId, FeedbackRequest req) {
@@ -75,8 +85,30 @@ public class AiDishService {
     }
 
     public void delete(String id) {
+        Optional<AiDishStore.StoredDish> old = store.find(id);
         if (!store.delete(id)) {
             throw new NotFoundException("AI dish not found: " + id);
+        }
+        old.ifPresent(d -> {
+            forgetImage(d.dish().cardImage(), null);
+            forgetImage(d.dish().heroImage(), null);
+        });
+    }
+
+    /** Photos for a saved AI dish (uploaded from the admin). Replaced photos leave the folder. */
+    public void setImages(String id, String cardImage, String heroImage) {
+        AiDishStore.StoredDish old = store.find(id)
+                .orElseThrow(() -> new NotFoundException("AI dish not found: " + id));
+        String card = cardImage == null || cardImage.isBlank() ? null : cardImage.trim();
+        String hero = heroImage == null || heroImage.isBlank() ? null : heroImage.trim();
+        store.setImages(id, card, hero);
+        forgetImage(old.dish().cardImage(), card);
+        forgetImage(old.dish().heroImage(), hero);
+    }
+
+    private void forgetImage(String oldAddress, String newAddress) {
+        if (images != null) {
+            images.replaced(oldAddress, newAddress);
         }
     }
 }

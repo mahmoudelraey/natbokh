@@ -6,6 +6,8 @@ import {
   AdminAiDish,
   AdminIngredient,
   AiDishStatus,
+  CategoryImage,
+  ImageKind,
   Dish,
   DishRequest,
   IngredientRequest,
@@ -73,7 +75,28 @@ export class AdminApi {
     return this.http.delete<void>(`${this.base}/ingredients/${id}`);
   }
 
+  // ---- Photos (saved as files on the server, only the address goes in the database) ----
+
+  uploadImage(kind: ImageKind, file: Blob, fileName: string): Observable<{ url: string }> {
+    const body = new FormData();
+    body.append('file', file, fileName);
+    return this.http.post<{ url: string }>(`${this.base}/images?kind=${kind}`, body);
+  }
+
+  categories(): Observable<CategoryImage[]> {
+    return this.http.get<CategoryImage[]>(`${this.base}/categories`);
+  }
+
+  setCategoryImage(code: string, image: string): Observable<CategoryImage> {
+    return this.http.put<CategoryImage>(`${this.base}/categories/${code}`, { image });
+  }
+
   // ---- AI dishes ----
+
+  setAiDishImages(id: string, cardImage: string, heroImage: string): Observable<void> {
+    return this.http.put<void>(`${this.base}/ai-dishes/${encodeURIComponent(id)}/images`, { cardImage, heroImage });
+  }
+
 
   aiDishes(status?: AiDishStatus): Observable<AdminAiDish[]> {
     const query = status ? `?status=${status}` : '';

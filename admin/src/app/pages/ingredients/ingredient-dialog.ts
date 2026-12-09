@@ -9,6 +9,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 
 import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
+import { ImagePicker } from '../../shared/image-picker';
 import {
   AdminIngredient,
   CATEGORY_LABEL,
@@ -31,6 +32,7 @@ export interface IngredientDialogData {
     MatSelectModule,
     MatSlideToggleModule,
     MatButtonModule,
+    ImagePicker,
   ],
   template: `
     <h2 mat-dialog-title>{{ data.ingredient ? 'تعديل مكون' : 'مكون جديد' }}</h2>
@@ -49,6 +51,13 @@ export interface IngredientDialogData {
             }
           </mat-form-field>
         </div>
+
+        <app-image-picker
+          formControlName="image"
+          kind="ingredient"
+          label="صورة المكون"
+          hint="صورة حقيقية للمكون (يفضّل مربعة). لو مفيش، التطبيق بيعرض الإيموجي."
+        />
 
         <mat-form-field appearance="outline" class="full">
           <mat-label>القسم</mat-label>
@@ -123,6 +132,7 @@ export class IngredientDialog {
     selectable: [this.data.ingredient?.selectable ?? true],
     staple: [this.data.ingredient?.staple ?? false],
     category: [(this.data.ingredient?.category ?? '') as IngredientCategory | ''],
+    image: [this.data.ingredient?.image ?? ''],
   });
 
   save(): void {
@@ -138,6 +148,7 @@ export class IngredientDialog {
       selectable: v.selectable,
       staple: v.staple,
       category: v.category,
+      image: v.image,
       aliases: v.aliases
         .split(/[,،]/)
         .map((a) => a.trim())

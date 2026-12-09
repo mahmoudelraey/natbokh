@@ -6,11 +6,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/theme.dart';
 import '../../data/catalog.dart';
 import '../../models/dish.dart';
+import '../../services/api_client.dart';
 import '../../state/ai_state.dart';
+import '../../state/cooked_actions.dart';
+import '../../state/favorites_state.dart';
+import '../../state/history_state.dart';
 import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
+import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
+import '../../widgets/app_image.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plate_illustration.dart';
 
@@ -27,7 +33,6 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
   static const _heroHeight = 330.0;
 
   int? _servings;
-  bool _favorite = false;
 
   Future<void> _shareMissing(List<String> missing) async {
     final text = StringBuffer('محتاجين من البقالة:\n');
@@ -52,6 +57,7 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
       return const Scaffold(body: Center(child: Text('الوصفة مش موجودة')));
     }
 
+    final favorite = ref.watch(favoritesProvider).any((d) => d.id == dish.id);
     final kitchen = ref.watch(kitchenProvider);
     final match = matchDish(dish, kitchen.selected, catalog.staples);
     final servings = _servings ?? dish.baseServings;
@@ -81,11 +87,14 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
             top: top + 14,
             end: 20,
             child: GlassCircleButton(
-              icon: _favorite
+              icon: favorite
                   ? Icons.favorite_rounded
                   : Icons.favorite_border_rounded,
-              tooltip: 'أضف للمفضلة',
-              onTap: () => setState(() => _favorite = !_favorite),
+              tooltip: favorite ? 'شيلها من المفضلة' : 'أضف للمفضلة',
+              onTap: () {
+                final added = ref.read(favoritesProvider.notifier).toggle(dish);
+                showSoon(context, added ? 'اتضافت للمفضلة ❤️' : 'اتشالت من المفضلة');
+              },
             ),
           ),
           Positioned.fill(
@@ -173,6 +182,8 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                           ),
                           const SizedBox(height: 10),
                           _AddToMenuButton(dish: dish),
+                          const SizedBox(height: 4),
+                          _SkipStepsButton(dish: dish),
                           const AdBannerSlot(),
                         ],
                       ),
@@ -183,6 +194,68 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "عارف الخطوات؟ طبختها خلاص": the user knows this recipe, so skip cook mode
+/// and save it straight to today in "وصفاتي" (and tick it in the menu).
+class _SkipStepsButton extends ConsumerStatefulWidget {
+  const _SkipStepsButton({required this.dish});
+
+  final Dish dish;
+
+  @override
+  ConsumerState<_SkipStepsButton> createState() => _SkipStepsButtonState();
+}
+
+class _SkipStepsButtonState extends ConsumerState<_SkipStepsButton> {
+  bool _busy = false;
+
+  Future<void> _save() async {
+    if (_busy) return;
+    if (ref.read(sessionProvider) == null) {
+      ref.read(menuProvider.notifier).markCooked(widget.dish.id);
+      showLoginToSave(context);
+      return;
+    }
+    setState(() => _busy = true);
+    final result = await saveCooked(ProviderScope.containerOf(context, listen: false), widget.dish);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    switch (result) {
+      case SaveCookedResult.saved:
+        showSoon(context, 'اتسجّلت في وصفاتي النهارده… بالهنا والشفا 😋');
+      case SaveCookedResult.notLoggedIn:
+        showLoginToSave(context);
+      case SaveCookedResult.failed:
+        showSoon(context, 'مش قادرين نوصل للسيرفر، اتأكد من النت وجرّب تاني');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final history = ref.watch(historyProvider).value ?? const <CookedItem>[];
+    final done = cookedToday(history, widget.dish.id, DateTime.now());
+    return SizedBox(
+      height: 44,
+      width: double.infinity,
+      child: TextButton.icon(
+        onPressed: done || _busy ? null : _save,
+        style: TextButton.styleFrom(
+          foregroundColor: p.limeText,
+          disabledForegroundColor: done ? AppColors.green : p.muted,
+        ),
+        icon: _busy
+            ? const SizedBox(
+                width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.green))
+            : Icon(done ? Icons.check_circle_rounded : Icons.fast_forward_rounded, size: 20),
+        label: Text(
+          done ? 'اتسجّلت في وصفاتي النهارده' : 'عارف الخطوات؟ سجّلها إنك طبختها',
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
       ),
     );
   }
@@ -307,15 +380,16 @@ class _Hero extends StatelessWidget {
         ),
       ),
     );
-    final path = dish.heroImage;
-    if (path == null) return plate;
-
-    return Image.asset(
-      path,
-      fit: BoxFit.cover,
-      alignment: Alignment.center,
-      errorBuilder: (_, __, ___) => plate,
-    );
+    // No wide photo: the card photo on its color, then the drawn plate.
+    final card = dish.cardImage == null
+        ? plate
+        : ColoredBox(
+            color: dish.cardColor,
+            child: Center(
+              child: AppImage(path: dish.cardImage, width: 230, height: 230, fit: BoxFit.contain, fallback: plate),
+            ),
+          );
+    return AppImage(path: dish.heroImage, fit: BoxFit.cover, fallback: card);
   }
 }
 

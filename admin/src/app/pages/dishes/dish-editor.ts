@@ -24,6 +24,7 @@ import { forkJoin, of, startWith } from 'rxjs';
 
 import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
+import { ImagePicker } from '../../shared/image-picker';
 import {
   AdminIngredient,
   Dish,
@@ -56,6 +57,7 @@ const nonEmpty = (c: AbstractControl): ValidationErrors | null =>
     MatSlideToggleModule,
     MatTooltipModule,
     MatProgressBarModule,
+    ImagePicker,
   ],
   templateUrl: './dish-editor.html',
   styleUrl: './dish-editor.scss',

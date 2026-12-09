@@ -5,9 +5,11 @@ import '../data/categories.dart';
 import '../models/dish.dart';
 import '../services/api_client.dart';
 import '../utils/arabic.dart';
+import 'favorites_state.dart';
 import 'history_state.dart';
 import 'kitchen_state.dart';
 import 'menu_state.dart';
+import 'trending_state.dart';
 
 enum AiStatus { idle, loading, done, error }
 
@@ -327,6 +329,14 @@ Dish? findDish(WidgetRef ref, String id) {
   // "أكلاتي" keeps a copy of every recipe the user cooked.
   for (final c in ref.read(historyProvider).value ?? const <CookedItem>[]) {
     if (c.dishId == id && c.dish != null) return c.dish;
+  }
+  // "المفضلة" keeps a copy of every hearted recipe.
+  for (final d in ref.read(favoritesProvider)) {
+    if (d.id == id) return d;
+  }
+  // "الأكتر طبخاً النهارده" on the home screen (AI dishes too).
+  for (final t in ref.read(trendingTodayProvider).value ?? const <TrendingDish>[]) {
+    if (t.dish.id == id) return t.dish;
   }
   return null;
 }

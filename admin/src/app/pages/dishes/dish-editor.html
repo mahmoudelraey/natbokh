@@ -228,16 +228,21 @@
 
     <section class="panel">
       <h2 class="panel-title">الصور</h2>
-      <mat-form-field appearance="outline" class="full">
-        <mat-label>صورة الكارت (من فوق، خلفية شفافة)</mat-label>
-        <input matInput formControlName="cardImage" dir="ltr" placeholder="assets/images/kabsa_bowl.png" />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="full">
-        <mat-label>صورة الوصفة (عريضة)</mat-label>
-        <input matInput formControlName="heroImage" dir="ltr" placeholder="assets/images/kabsa_hero.jpg" />
-      </mat-form-field>
+      <app-image-picker
+        formControlName="cardImage"
+        kind="dish"
+        label="صورة الكارت"
+        hint="الطبق من فوق، ويفضّل PNG بخلفية شفافة. بتظهر في الاقتراحات والقوايم."
+      />
+      <app-image-picker
+        formControlName="heroImage"
+        kind="dish"
+        label="صورة الوصفة"
+        hint="صورة عريضة لأعلى صفحة الوصفة."
+        [wide]="true"
+      />
       <p class="muted small">
-        لو فاضية، التطبيق بيرسم طبق بالألوان اللي فوق. الصور حاليًا ملفات جوه التطبيق؛ رفع الصور من هنا خطوة جاية.
+        لو مفيش صورة، التطبيق بيرسم طبق بالألوان اللي فوق. الصورة الجديدة بتتحفظ مع الأكلة لما تدوس حفظ.
       </p>
     </section>
   </aside>

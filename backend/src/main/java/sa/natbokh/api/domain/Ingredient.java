@@ -27,6 +27,9 @@ public class Ingredient {
 
     private String emoji;
 
+    /** Uploaded photo (/api/v1/images/…); the app shows the emoji when there is none. */
+    private String image;
+
     /** In every kitchen (oil, salt, water): never reported as missing. */
     private boolean staple;
 
@@ -56,6 +59,7 @@ public class Ingredient {
     public Long getId() { return id; }
     public String getName() { return name; }
     public String getEmoji() { return emoji; }
+    public String getImage() { return image; }
     public boolean isStaple() { return staple; }
     public boolean isSelectable() { return selectable; }
     public int getSortOrder() { return sortOrder; }
@@ -64,6 +68,7 @@ public class Ingredient {
 
     public void setName(String name) { this.name = name; }
     public void setEmoji(String emoji) { this.emoji = emoji; }
+    public void setImage(String image) { this.image = image; }
     public void setStaple(boolean staple) { this.staple = staple; }
     public void setSelectable(boolean selectable) { this.selectable = selectable; }
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }

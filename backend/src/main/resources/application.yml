@@ -18,6 +18,11 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  servlet:
+    multipart:
+      # Photos uploaded from the admin (ImageStorage refuses anything over 5 MB).
+      max-file-size: 6MB
+      max-request-size: 6MB
 
 server:
   port: ${PORT:8080}
@@ -38,6 +43,10 @@ app:
   tts:
     # Folder for generated voice files (one mp3 per sentence, reused by everyone).
     cache-dir: ${TTS_CACHE_DIR:./data/tts}
+  images:
+    # Photos uploaded from the admin (dishes, ingredients, categories). Only their address is in
+    # the database; the files live here. Back this folder up with the database.
+    dir: ${IMAGES_DIR:./data/images}
 
 springdoc:
   swagger-ui:

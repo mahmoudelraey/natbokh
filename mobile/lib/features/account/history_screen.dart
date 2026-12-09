@@ -19,7 +19,8 @@ class _Hidden extends Notifier<Set<int>> {
 
 final _hiddenProvider = NotifierProvider<_Hidden, Set<int>>(_Hidden.new);
 
-/// "أكلاتي": what the user cooked, by day, this week and last week.
+/// "وصفاتي" tab: what the user cooked, by day, this week and last week.
+/// The account itself (log out, delete) is in the "المزيد" tab.
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
@@ -36,38 +37,25 @@ class HistoryScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  CircleIconButton(
-                    icon: Icons.close_rounded,
-                    tooltip: 'اقفل',
-                    size: 52,
-                    onTap: () => context.pop(),
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text('أكلاتي',
-                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.text)),
-                        if (session != null)
-                          Text(
-                            session.name?.isNotEmpty == true
-                                ? '${session.name} · ${session.displayPhone}'
-                                : session.displayPhone,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 14, color: p.muted),
-                          ),
-                      ],
-                    ),
-                  ),
-                  _AccountMenu(enabled: session != null),
-                ],
+              SizedBox(
+                height: 52,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('وصفاتي',
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.text)),
+                    if (session != null)
+                      Text('الأكلات اللي طبختها',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, color: p.muted)),
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
               Expanded(
                 child: session == null
-                    ? _LoggedOut(onLogin: () => context.pushReplacement('/login?next=/history'))
+                    ? _LoggedOut(onLogin: () => context.push('/login?next=/my-recipes'))
                     : RefreshIndicator(
                         color: AppColors.green,
                         onRefresh: () => ref.refresh(historyProvider.future),
@@ -312,61 +300,6 @@ class _LoggedOut extends StatelessWidget {
         Text('سجّل برقم موبايلك عشان تشوف أكلاتك', style: TextStyle(fontSize: 16, color: p.muted)),
         const SizedBox(height: 18),
         PrimaryCta(label: 'سجّل دخول', icon: Icons.login_rounded, onTap: onLogin),
-      ],
-    );
-  }
-}
-
-/// ⋮ menu: log out, delete account.
-class _AccountMenu extends ConsumerWidget {
-  const _AccountMenu({required this.enabled});
-
-  final bool enabled;
-
-  Future<void> _deleteAccount(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تمسح حسابك؟'),
-        content: const Text('هنمسح رقمك وكل الأكلات اللي في سجلك. مش هينفع ترجّعهم.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لأ')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text('امسح', style: TextStyle(color: ctx.palette.coralText)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await ref.read(sessionProvider.notifier).deleteAccount();
-      if (context.mounted) {
-        showSoon(context, 'حسابك اتمسح');
-        context.pop();
-      }
-    } catch (e) {
-      if (context.mounted) showSoon(context, e.toString());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!enabled) return const SizedBox(width: 52);
-    return PopupMenuButton<String>(
-      tooltip: 'الحساب',
-      icon: Icon(Icons.more_vert_rounded, color: context.palette.text),
-      onSelected: (v) async {
-        if (v == 'logout') {
-          await ref.read(sessionProvider.notifier).logout();
-          if (context.mounted) context.pop();
-        } else if (v == 'delete') {
-          await _deleteAccount(context, ref);
-        }
-      },
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'logout', child: Text('تسجيل خروج')),
-        PopupMenuItem(value: 'delete', child: Text('امسح حسابي')),
       ],
     );
   }

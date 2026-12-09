@@ -15,6 +15,7 @@ import { errorMessage } from '../../core/errors';
 import { AdminIngredient, CATEGORY_LABEL } from '../../core/models';
 import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
 import { matchesQuery } from '../../shared/search';
+import { CategoryImages } from './category-images';
 import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
 
 @Component({
@@ -28,6 +29,7 @@ import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
     MatInputModule,
     MatTooltipModule,
     MatProgressBarModule,
+    CategoryImages,
   ],
   template: `
     <div class="page-header">
@@ -45,6 +47,8 @@ import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
       <button matButton="filled" (click)="edit(null)"><mat-icon>add</mat-icon> مكون جديد</button>
     </div>
 
+    <app-category-images />
+
     @if (loading()) {
       <mat-progress-bar mode="indeterminate" />
     }
@@ -54,7 +58,11 @@ import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
         <ng-container matColumnDef="name">
           <th mat-header-cell *matHeaderCellDef>المكون</th>
           <td mat-cell *matCellDef="let i">
-            <span class="emoji">{{ i.emoji || '•' }}</span>
+            @if (i.image) {
+              <img class="thumb" [src]="i.image" alt="" />
+            } @else {
+              <span class="emoji">{{ i.emoji || '•' }}</span>
+            }
             <strong>{{ i.name }}</strong>
           </td>
         </ng-container>
@@ -129,7 +137,8 @@ import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
   `,
   styles: `
     .search { width: 220px; }
-    .emoji { display: inline-block; width: 28px; font-size: 18px; }
+    .emoji { display: inline-block; width: 36px; font-size: 18px; }
+    .thumb { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; vertical-align: middle; margin-inline-end: 8px; }
     .actions { white-space: nowrap; text-align: end; }
     .empty { padding: 32px; text-align: center; color: var(--mat-sys-on-surface-variant); }
   `,

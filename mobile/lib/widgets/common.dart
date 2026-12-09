@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
+import 'app_image.dart';
 
 /// Round outlined icon button (close, filters, undo...).
 class CircleIconButton extends StatelessWidget {
@@ -161,6 +162,7 @@ class SelectPill extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.leading,
+    this.leadingImage,
     this.icon,
     this.tone = PillTone.lime,
     this.height = 44,
@@ -176,6 +178,9 @@ class SelectPill extends StatelessWidget {
 
   /// Emoji shown before the label.
   final String? leading;
+
+  /// Real photo shown before the label instead of [leading] (falls back to it).
+  final String? leadingImage;
   final IconData? icon;
   final PillTone tone;
   final double height;
@@ -204,7 +209,19 @@ class SelectPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (leading != null) ...[
+              if (leadingImage != null) ...[
+                ClipOval(
+                  child: AppImage(
+                    path: leadingImage,
+                    width: height - 14,
+                    height: height - 14,
+                    fallback: leading == null
+                        ? SizedBox(width: height - 14, height: height - 14)
+                        : Center(child: Text(leading!, style: const TextStyle(fontSize: 17))),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ] else if (leading != null) ...[
                 Text(leading!, style: const TextStyle(fontSize: 17)),
                 const SizedBox(width: 6),
               ],

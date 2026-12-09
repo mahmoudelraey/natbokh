@@ -18,9 +18,12 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -35,6 +38,21 @@ public class UserService {
     static final Duration SAME_DISH_GAP = Duration.ofMinutes(30);
     static final int HISTORY_LIMIT = 300;
     static final int MAX_DISH_JSON = 30_000;
+    /** "النهارده" starts at midnight Egypt time. */
+    static final ZoneId DAY_ZONE = ZoneId.of("Africa/Cairo");
+    /** Home shows the first few; "المزيد" opens the whole list. */
+    static final int TRENDING_LIMIT = 30;
+    /** The home screen asks on every open; the list only needs to be roughly fresh. */
+    static final Duration TRENDING_CACHE = Duration.ofMinutes(2);
+
+    /** A dish on "الأكتر طبخاً النهارده". */
+    public record Trending(DishDto dish, int cooks) {
+    }
+
+    private record TrendingCache(LocalDate day, Instant at, List<Trending> items) {
+    }
+
+    private volatile TrendingCache trendingCache;
 
     public record Session(String token, UserAccount user) {
     }
@@ -136,6 +154,45 @@ public class UserService {
     public void deleteCooked(UserAccount user, long entryId) {
         if (!store.deleteCooked(user.id(), entryId)) {
             throw new NotFoundException("مش لاقيين الأكلة دي في سجلك");
+        }
+    }
+
+    /**
+     * "الأكتر طبخاً النهارده": dishes cooked by the most people since midnight (Egypt time),
+     * each person counted once per dish. Dishes that can't be opened any more
+     * (rejected AI dishes, broken copies) are left out.
+     */
+    public List<Trending> trendingToday() {
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, DAY_ZONE);
+        TrendingCache cached = trendingCache;
+        if (cached != null && cached.day().equals(today) && cached.at().plus(TRENDING_CACHE).isAfter(now)) {
+            return cached.items();
+        }
+        Instant since = today.atStartOfDay(DAY_ZONE).toInstant();
+        List<Trending> items = store.mostCookedSince(since, TRENDING_LIMIT * 2).stream()
+                .map(t -> currentDish(t).map(d -> new Trending(d, t.cooks())).orElse(null))
+                .filter(Objects::nonNull)
+                .limit(TRENDING_LIMIT)
+                .toList();
+        trendingCache = new TrendingCache(today, now, items);
+        return items;
+    }
+
+    /** The live recipe when there is one; the saved copy only for AI dishes the server never kept. */
+    private Optional<DishDto> currentDish(TrendingDish t) {
+        Optional<DishDto> live = findDish(t.dishId());
+        if (live.isPresent()) {
+            return live;
+        }
+        boolean rejectedOrRemoved = !t.dishId().startsWith("ai-") || aiDishes.find(t.dishId()).isPresent();
+        if (rejectedOrRemoved) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(json.readValue(t.dishJson(), DishDto.class));
+        } catch (JsonProcessingException e) {
+            return Optional.empty();
         }
     }
 

@@ -6,12 +6,16 @@ import '../../app/theme.dart';
 import '../../data/catalog.dart';
 import '../../data/categories.dart';
 import '../../models/dish.dart';
+import '../../services/api_client.dart';
 import '../../services/ingredient_recognizer.dart';
 import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
-import '../../state/session_state.dart';
+import '../../state/trending_state.dart';
 import '../../utils/arabic.dart';
+import '../../widgets/app_image.dart';
 import '../../widgets/common.dart';
+import '../../widgets/dish_image.dart';
+import '../../widgets/trending_meta.dart';
 
 /// Home: "نتعشى إيه النهارده؟" — warm kitchen scene, meal, how to add
 /// ingredients, the chosen ingredients, and ingredient groups.
@@ -160,6 +164,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         _SelectedCard(
                           selected: kitchen.selected,
                           emoji: catalog.emoji,
+                          images: catalog.images,
                           onRemove: notifier.toggle,
                         ),
                         const SizedBox(height: 22),
@@ -186,57 +191,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ],
                           ),
                         ],
+                        const _TrendingToday(),
                       ],
                     ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: Column(
-                    children: [
-                      // Never a dead end: with ingredients picked, the button
-                      // opens the matching dishes, or the AI when none match.
-                      PrimaryCta(
-                        label: kitchen.selected.isEmpty
-                            ? 'اختار مكوناتك الأول'
-                            : suggestions.isEmpty
-                                ? 'اقترح عليّا بالذكاء الاصطناعي'
-                                : 'وريني الاقتراحات',
-                        badge: suggestions.isEmpty ? null : arNum(suggestions.length),
-                        icon: suggestions.isEmpty ? Icons.auto_awesome : Icons.auto_fix_high_rounded,
-                        onTap: kitchen.selected.isEmpty
-                            ? null
-                            : suggestions.isEmpty
-                                ? () => context.push('/ai')
-                                : () => context.push('/suggestions'),
-                      ),
-                      const SizedBox(height: 10),
-                      // Ask the AI straight away, without picking anything (popular dishes
-                      // for the meal and mood), or for full meals of 2–3 dishes.
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _AskAiDirectly(
-                              icon: Icons.auto_awesome,
-                              label: 'اقترح أكلة',
-                              semantics: 'اقترح عليّا أكلة بالذكاء الاصطناعي من غير ما أختار مكونات',
-                              onTap: () => context.push('/ai?open=1'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _AskAiDirectly(
-                              icon: Icons.restaurant_menu_rounded,
-                              label: 'منيو كامل',
-                              semantics: 'اقترح عليّا منيو كامل: شوربة وطبق رئيسي وطبق جانبي',
-                              onTap: () => context.push('/ai?combo=1'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+                _BottomActions(picked: kitchen.selected.length, matches: suggestions.length),
               ],
             ),
           ),
@@ -246,54 +206,261 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-/// Secondary AI buttons under the main CTA ("اقترح أكلة" / "منيو كامل").
-class _AskAiDirectly extends StatelessWidget {
-  const _AskAiDirectly({
-    required this.icon,
-    required this.label,
-    required this.semantics,
-    required this.onTap,
-  });
+/// "الأكتر طبخاً النهارده": dishes most people cooked today, in a row you
+/// swipe sideways. Hidden while loading, offline, or when nobody cooked yet.
+class _TrendingToday extends ConsumerWidget {
+  const _TrendingToday();
 
-  final IconData icon;
-  final String label;
-  final String semantics;
-  final VoidCallback onTap;
+  /// Cards on the home screen; the rest are behind "المزيد".
+  static const _homeCount = 6;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final items = ref.watch(trendingTodayProvider).value ?? const <TrendingDish>[];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            const Expanded(
+              child: _SectionTitle(icon: Icons.local_fire_department_rounded, text: 'الأكتر طبخاً النهارده'),
+            ),
+            // The whole list (up to 30 dishes) on its own page.
+            TextButton(
+              onPressed: () => context.push('/trending'),
+              style: TextButton.styleFrom(foregroundColor: p.limeText),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('المزيد', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  Icon(Icons.chevron_left_rounded, size: 20),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 196,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            // Let the cards reach the screen edges while lining up with the page.
+            clipBehavior: Clip.none,
+            itemCount: items.length.clamp(0, _homeCount),
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, i) => _TrendingCard(item: items[i], rank: i + 1),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TrendingCard extends StatelessWidget {
+  const _TrendingCard({required this.item, required this.rank});
+
+  final TrendingDish item;
+  final int rank;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final radius = BorderRadius.circular(26);
+    final dish = item.dish;
+    final radius = BorderRadius.circular(22);
+    final cooks = cooksLabel(item.cooks);
     return Semantics(
       button: true,
-      label: semantics,
+      label: '${dish.name}، $cooks النهارده',
       excludeSemantics: true,
       child: Material(
         color: p.surface,
         borderRadius: radius,
         child: InkWell(
           borderRadius: radius,
-          onTap: onTap,
+          onTap: () => context.push('/recipe/${dish.id}'),
           child: Container(
-            height: 50,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(color: AppColors.green.withValues(alpha: 0.55), width: 1.4),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            width: 150,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+            decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 20, color: p.limeText),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(label,
-                        maxLines: 1,
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Center(child: DishCardImage(dish: dish, size: 96)),
+                    PositionedDirectional(
+                      top: -4,
+                      start: -4,
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: rank == 1 ? AppColors.lime : p.surface2,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Text(arNum(rank),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: rank == 1 ? AppColors.ink : p.text,
+                            )),
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text(dish.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
+                const SizedBox(height: 4),
+                TrendingMeta(cooks: item.cooks, minutes: dish.minutes),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The buttons under Home, at most two, each saying what happens:
+/// - nothing picked: "اقترحلي أكلة" (AI, no ingredients needed) + "منيو كامل";
+/// - picked, with matching dishes: "وريني الأكلات (n)" + "اقترح بالذكاء الاصطناعي";
+/// - picked, no match: "اقترح بالمكونات دي" (AI) + "منيو كامل".
+/// (A disabled "اختار مكوناتك الأول" button and two look-alike AI buttons confused people.)
+class _BottomActions extends StatelessWidget {
+  const _BottomActions({required this.picked, required this.matches});
+
+  final int picked;
+  final int matches;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final Widget primary;
+    final Widget secondary;
+    String? hint;
+
+    const combo = _SecondaryAction(
+      icon: Icons.restaurant_menu_rounded,
+      title: 'منيو كامل',
+      subtitle: 'شوربة + طبق رئيسي + طبق جانبي',
+      route: '/ai?combo=1',
+    );
+
+    if (picked == 0) {
+      hint = 'أو اختار المكونات اللي عندك من فوق، ونقولك تطبخ إيه';
+      primary = PrimaryCta(
+        label: 'اقترحلي أكلة',
+        icon: Icons.auto_awesome,
+        onTap: () => context.push('/ai?open=1'),
+      );
+      secondary = combo;
+    } else if (matches > 0) {
+      primary = PrimaryCta(
+        label: 'وريني الأكلات',
+        badge: arNum(matches),
+        icon: Icons.restaurant_rounded,
+        onTap: () => context.push('/suggestions'),
+      );
+      secondary = const _SecondaryAction(
+        icon: Icons.auto_awesome,
+        title: 'أفكار جديدة بالذكاء الاصطناعي',
+        subtitle: 'أكلات تانية بالمكونات اللي اخترتها',
+        route: '/ai',
+      );
+    } else {
+      primary = PrimaryCta(
+        label: 'اقترحلي بالمكونات دي',
+        icon: Icons.auto_awesome,
+        onTap: () => context.push('/ai'),
+      );
+      secondary = combo;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hint != null) ...[
+            Text(hint, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.muted)),
+            const SizedBox(height: 8),
+          ],
+          primary,
+          const SizedBox(height: 8),
+          secondary,
+        ],
+      ),
+    );
+  }
+}
+
+/// A full-width second choice: icon, what it is, and one line saying what you get.
+class _SecondaryAction extends StatelessWidget {
+  const _SecondaryAction({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.route,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String route;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final radius = BorderRadius.circular(20);
+    return Semantics(
+      button: true,
+      label: '$title: $subtitle',
+      excludeSemantics: true,
+      child: Material(
+        color: p.surface,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => context.push(route),
+          child: Container(
+            height: 58,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: p.border)),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(color: p.limeTint, shape: BoxShape.circle),
+                  child: Icon(icon, size: 20, color: p.limeText),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
+                      Text(subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: p.muted)),
+                    ],
                   ),
                 ),
+                Icon(Icons.chevron_left_rounded, color: p.subtle),
               ],
             ),
           ),
@@ -433,42 +600,28 @@ class _Header extends ConsumerWidget {
 
     return Row(
       children: [
-        // Takes the free space; the title is only cut (…) when the phone is too small.
-        Expanded(
-          child: Align(
-          alignment: AlignmentDirectional.centerStart,
+        // Logo only (no title text).
+        Semantics(
+          label: 'نطبخ إيه النهارده؟',
+          image: true,
           child: Container(
-          height: 50,
-          padding: const EdgeInsetsDirectional.only(start: 6, end: 18),
-          decoration: BoxDecoration(
-            color: p.isDark ? p.surface : const Color(0xF2FFFFFF),
-            borderRadius: BorderRadius.circular(25),
-            border: Border.all(color: p.border),
-            boxShadow: p.isDark
-                ? null
-                : const [BoxShadow(color: Color(0x14000000), blurRadius: 14, offset: Offset(0, 4))],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ClipOval(
-                child: Image.asset('assets/images/logo_chef.png', width: 40, height: 38, fit: BoxFit.cover),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'مطبخك الذكي',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
-                ),
-              ),
-            ],
+            width: 54,
+            height: 54,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: p.isDark ? p.surface : const Color(0xF2FFFFFF),
+              shape: BoxShape.circle,
+              border: Border.all(color: p.border),
+              boxShadow: p.isDark
+                  ? null
+                  : const [BoxShadow(color: Color(0x14000000), blurRadius: 14, offset: Offset(0, 4))],
+            ),
+            child: ClipOval(
+              child: Image.asset('assets/images/logo_chef.png', fit: BoxFit.cover),
+            ),
           ),
         ),
-        ),
-        ),
-        const SizedBox(width: 8),
+        const Spacer(),
         // "منيو النهارده" with how many dishes it has.
         _MenuButton(count: ref.watch(menuProvider).dishes.length),
         const SizedBox(width: 10),
@@ -476,13 +629,6 @@ class _Header extends ConsumerWidget {
           icon: p.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
           tooltip: p.isDark ? 'الوضع الفاتح' : 'الوضع الداكن',
           onTap: () => ref.read(themeModeProvider.notifier).toggle(brightness),
-        ),
-        const SizedBox(width: 10),
-        // "أكلاتي" (or login first).
-        _RoundButton(
-          icon: ref.watch(sessionProvider) == null ? Icons.person_outline_rounded : Icons.person_rounded,
-          tooltip: ref.watch(sessionProvider) == null ? 'سجّل دخول' : 'أكلاتي',
-          onTap: () => context.push(ref.read(sessionProvider) == null ? '/login?next=/history' : '/history'),
         ),
       ],
     );
@@ -898,6 +1044,7 @@ class _SearchBox extends StatelessWidget {
                   SelectPill(
                     label: i,
                     leading: catalog.emoji[i],
+                    leadingImage: catalog.images[i],
                     selected: selected.contains(i),
                     onTap: () => onToggle(i),
                   ),
@@ -936,10 +1083,11 @@ class _SectionTitle extends StatelessWidget {
 
 /// "المكونات المختارة" with a count badge and removable lime chips.
 class _SelectedCard extends StatelessWidget {
-  const _SelectedCard({required this.selected, required this.emoji, required this.onRemove});
+  const _SelectedCard({required this.selected, required this.emoji, required this.images, required this.onRemove});
 
   final Set<String> selected;
   final Map<String, String> emoji;
+  final Map<String, String> images;
   final ValueChanged<String> onRemove;
 
   @override
@@ -1005,7 +1153,7 @@ class _SelectedCard extends StatelessWidget {
               runSpacing: 10,
               children: [
                 for (final i in selected)
-                  _SelectedChip(label: i, emoji: emoji[i], onRemove: () => onRemove(i)),
+                  _SelectedChip(label: i, emoji: emoji[i], image: images[i], onRemove: () => onRemove(i)),
               ],
             ),
         ],
@@ -1015,10 +1163,11 @@ class _SelectedCard extends StatelessWidget {
 }
 
 class _SelectedChip extends StatelessWidget {
-  const _SelectedChip({required this.label, required this.emoji, required this.onRemove});
+  const _SelectedChip({required this.label, required this.emoji, required this.onRemove, this.image});
 
   final String label;
   final String? emoji;
+  final String? image;
   final VoidCallback onRemove;
 
   @override
@@ -1035,7 +1184,19 @@ class _SelectedChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.ink)),
-          if (emoji != null) ...[
+          if (image != null) ...[
+            const SizedBox(width: 8),
+            ClipOval(
+              child: AppImage(
+                path: image,
+                width: 34,
+                height: 34,
+                fallback: emoji == null
+                    ? const SizedBox(width: 34, height: 34)
+                    : Center(child: Text(emoji!, style: const TextStyle(fontSize: 24))),
+              ),
+            ),
+          ] else if (emoji != null) ...[
             const SizedBox(width: 8),
             Text(emoji!, style: const TextStyle(fontSize: 24)),
           ],
@@ -1061,6 +1222,28 @@ class _SelectedChip extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 // Categories
+
+/// A group's picture: the photo uploaded from the admin, else the built-in
+/// picture, else its emojis.
+class _CategoryPicture extends ConsumerWidget {
+  const _CategoryPicture({required this.category, required this.emojiSize});
+
+  final IngredientCategory category;
+  final double emojiSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final builtIn = category.image != null
+        ? Image.asset(category.image!, fit: BoxFit.contain)
+        : Center(child: FittedBox(child: Text(category.emojis, style: TextStyle(fontSize: emojiSize))));
+    final uploaded = ref.watch(catalogProvider.select((c) => c.categoryImages[category]));
+    if (uploaded == null) return builtIn;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: AppImage(path: uploaded, fit: BoxFit.cover, fallback: builtIn),
+    );
+  }
+}
 
 class _CategoryTile extends StatelessWidget {
   const _CategoryTile({required this.category, required this.count, required this.onTap});
@@ -1094,15 +1277,7 @@ class _CategoryTile extends StatelessWidget {
               children: [
                 Column(
                   children: [
-                    Expanded(
-                      child: category.image != null
-                          ? Image.asset(category.image!, fit: BoxFit.contain)
-                          : Center(
-                              child: FittedBox(
-                                child: Text(category.emojis, style: const TextStyle(fontSize: 40)),
-                              ),
-                            ),
-                    ),
+                    Expanded(child: _CategoryPicture(category: category, emojiSize: 40)),
                     const SizedBox(height: 6),
                     FittedBox(
                       fit: BoxFit.scaleDown,
@@ -1194,9 +1369,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
                 SizedBox(
                   width: 56,
                   height: 46,
-                  child: category.image != null
-                      ? Image.asset(category.image!, fit: BoxFit.contain)
-                      : Center(child: Text(category.emojis, style: const TextStyle(fontSize: 26))),
+                  child: _CategoryPicture(category: category, emojiSize: 26),
                 ),
                 const SizedBox(width: 10),
                 Text(category.title,
@@ -1256,6 +1429,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
                         SelectPill(
                           label: i,
                           leading: catalog.emoji[i],
+                          leadingImage: catalog.images[i],
                           height: 48,
                           selected: selected.contains(i),
                           onTap: () => ref.read(kitchenProvider.notifier).toggle(i),
@@ -1404,6 +1578,7 @@ class _VoiceCard extends StatelessWidget {
                 SelectPill(
                   label: i,
                   leading: catalog.emoji[i],
+                  leadingImage: catalog.images[i],
                   height: 40,
                   selected: selected.contains(i),
                   onTap: () => onToggle(i),

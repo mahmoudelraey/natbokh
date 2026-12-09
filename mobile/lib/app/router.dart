@@ -4,18 +4,47 @@ import '../features/account/history_screen.dart';
 import '../features/account/login_screen.dart';
 import '../features/ai/ai_screen.dart';
 import '../features/cook/cook_screen.dart';
+import '../features/favorites/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/menu/menu_screen.dart';
+import '../features/more/more_screen.dart';
 import '../features/recipe/recipe_screen.dart';
+import '../features/splash/splash_screen.dart';
 import '../features/swipe/swipe_screen.dart';
+import '../features/trending/trending_screen.dart';
+import 'main_shell.dart';
+
+/// Tabs of the bottom navigation (open them with `context.go`).
+const kTabRoutes = {'/', '/my-recipes', '/favorites', '/more'};
 
 /// Flow: Home -> Suggestions (swipe) -> Recipe -> Cook mode.
+/// The four tabs share a bottom navigation bar; every other page opens on top
+/// of it, full screen.
 final appRouter = GoRouter(
+  // The logo first, while the dishes load.
+  initialLocation: '/splash',
   routes: [
-    GoRoute(
-      path: '/',
-      builder: (context, state) => const HomeScreen(),
+    GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, shell) => MainShell(shell: shell),
+      branches: [
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
+        ]),
+        // "وصفاتي": the dishes the user cooked (needs login).
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/my-recipes', builder: (context, state) => const HistoryScreen()),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/favorites', builder: (context, state) => const FavoritesScreen()),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/more', builder: (context, state) => const MoreScreen()),
+        ]),
+      ],
     ),
+    // Old address of "أكلاتي".
+    GoRoute(path: '/history', redirect: (context, state) => '/my-recipes'),
     GoRoute(
       path: '/suggestions',
       builder: (context, state) => const SwipeScreen(),
@@ -29,14 +58,15 @@ final appRouter = GoRouter(
         combo: state.uri.queryParameters['combo'] == '1',
       ),
     ),
-    // Mobile-number login; ?next=/history opens "أكلاتي" afterwards.
+    // Mobile-number login; ?next=/my-recipes opens "وصفاتي" afterwards.
     GoRoute(
       path: '/login',
       builder: (context, state) => LoginScreen(next: state.uri.queryParameters['next']),
     ),
+    // "الأكتر طبخاً النهارده" → المزيد.
     GoRoute(
-      path: '/history',
-      builder: (context, state) => const HistoryScreen(),
+      path: '/trending',
+      builder: (context, state) => const TrendingScreen(),
     ),
     GoRoute(
       path: '/recipe/:id',

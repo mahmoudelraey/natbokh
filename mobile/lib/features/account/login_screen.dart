@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../data/countries.dart';
 import '../../state/session_state.dart';
@@ -64,7 +65,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       await ref.read(sessionProvider.notifier).login(fullPhone(_country, _phone.text), name: _name.text);
       if (!mounted) return;
       final next = widget.next;
-      if (next != null) {
+      if (next != null && kTabRoutes.contains(next)) {
+        context.go(next); // a bottom-navigation tab: switch to it
+      } else if (next != null) {
         context.pushReplacement(next);
       } else {
         context.pop();

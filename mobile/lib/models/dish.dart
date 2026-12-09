@@ -119,10 +119,14 @@ class IngredientInfo {
     this.selectable = true,
     this.aliases = const [],
     this.category,
+    this.image,
   });
 
   final String name;
   final String? emoji;
+
+  /// Real photo uploaded from the admin ("/api/v1/images/…"), shown instead of [emoji].
+  final String? image;
   final bool staple;
   final bool selectable;
   final List<String> aliases;
@@ -137,6 +141,7 @@ class IngredientInfo {
         selectable: j['selectable'] as bool? ?? true,
         aliases: [for (final a in (j['aliases'] as List? ?? const [])) a as String],
         category: j['category'] as String?,
+        image: j['image'] as String?,
       );
 }
 

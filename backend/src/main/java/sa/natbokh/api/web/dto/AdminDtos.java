@@ -35,7 +35,8 @@ public final class AdminDtos {
             int sortOrder,
             List<String> aliases,
             long usedInDishes,
-            String category) {
+            String category,
+            String image) {
     }
 
     public record IngredientRequest(
@@ -45,7 +46,24 @@ public final class AdminDtos {
             boolean selectable,
             @Min(0) @Max(100_000) int sortOrder,
             @Size(max = 20) List<@NotBlank @Size(max = 60) String> aliases,
-            @Pattern(regexp = CATEGORIES, message = "قسم غير معروف") String category) {
+            @Pattern(regexp = CATEGORIES, message = "قسم غير معروف") String category,
+            @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String image) {
+    }
+
+    /** An uploaded photo (/api/v1/images/…) or a picture bundled in the app (assets/…); empty = none. */
+    public static final String IMAGE = "^$|^/api/v1/images/[A-Za-z0-9._-]+$|^assets/[A-Za-z0-9._/-]+$";
+
+    public record ImageUploadDto(String url) {
+    }
+
+    /** {@code image} null or empty removes the category's picture. */
+    public record CategoryImageRequest(
+            @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String image) {
+    }
+
+    public record DishImagesRequest(
+            @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String cardImage,
+            @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String heroImage) {
     }
 
     /** Ingredient groups (see V4__ingredient_categories.sql). Empty/null = no group (staples). */
@@ -76,8 +94,8 @@ public final class AdminDtos {
             @NotBlank @Pattern(regexp = HEX_COLOR) String cardColor,
             @NotBlank @Pattern(regexp = HEX_COLOR) String baseColor,
             @NotBlank @Pattern(regexp = HEX_COLOR) String toppingColor,
-            @Size(max = 255) String cardImage,
-            @Size(max = 255) String heroImage,
+            @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String cardImage,
+            @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String heroImage,
             boolean active,
             @NotEmpty @Size(max = 40) List<@Valid IngredientLine> ingredients,
             @NotEmpty @Size(max = 40) List<@Valid StepLine> steps) {

@@ -43,4 +43,7 @@ public interface AiDishStore {
     List<AdminRow> listForAdmin(AiDishStatus status);
 
     boolean delete(String id);
+
+    /** Sets the dish's photos inside its saved recipe (null = none). */
+    void setImages(String id, String cardImage, String heroImage);
 }

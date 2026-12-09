@@ -137,6 +137,18 @@ public class JdbcAiDishStore implements AiDishStore {
         return jdbc.update("delete from ai_dish where id = ?", id) > 0;
     }
 
+    @Override
+    public void setImages(String id, String cardImage, String heroImage) {
+        jdbc.update("""
+                update ai_dish
+                   set payload = jsonb_set(jsonb_set(payload,
+                                 '{cardImage}', coalesce(to_jsonb(cast(? as text)), 'null'::jsonb)),
+                                 '{heroImage}', coalesce(to_jsonb(cast(? as text)), 'null'::jsonb)),
+                       updated_at = now()
+                 where id = ?
+                """, cardImage, heroImage, id);
+    }
+
     private RowMapper<StoredDish> storedMapper() {
         return (ResultSet rs, int n) -> new StoredDish(
                 rs.getString(1), rs.getString(2), AiDishStatus.valueOf(rs.getString(3)), read(rs.getString(4)));

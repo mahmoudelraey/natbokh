@@ -7,14 +7,18 @@ import org.springframework.transaction.annotation.Transactional;
 import sa.natbokh.api.domain.Dish;
 import sa.natbokh.api.domain.Ingredient;
 import sa.natbokh.api.domain.Meal;
+import sa.natbokh.api.images.CategoryImageStore;
+import sa.natbokh.api.images.ImageStorage;
 import sa.natbokh.api.repository.DishRepository;
 import sa.natbokh.api.repository.IngredientRepository;
 import sa.natbokh.api.web.dto.AdminDtos.AdminIngredientDto;
+import sa.natbokh.api.web.dto.AdminDtos.CategoryImageRequest;
 import sa.natbokh.api.web.dto.AdminDtos.DishRequest;
 import sa.natbokh.api.web.dto.AdminDtos.IngredientLine;
 import sa.natbokh.api.web.dto.AdminDtos.IngredientRequest;
 import sa.natbokh.api.web.dto.AdminDtos.StatsDto;
 import sa.natbokh.api.web.dto.AdminDtos.StepLine;
+import sa.natbokh.api.web.dto.Dtos.CategoryDto;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 
 import java.util.ArrayList;
@@ -35,13 +39,40 @@ public class AdminService {
 
     private final DishRepository dishes;
     private final IngredientRepository ingredients;
+    private final ImageStorage images;
+    private final CategoryImageStore categoryImages;
 
     @PersistenceContext
     private EntityManager em;
 
-    public AdminService(DishRepository dishes, IngredientRepository ingredients) {
+    public AdminService(DishRepository dishes, IngredientRepository ingredients, ImageStorage images,
+                        CategoryImageStore categoryImages) {
         this.dishes = dishes;
         this.ingredients = ingredients;
+        this.images = images;
+        this.categoryImages = categoryImages;
+    }
+
+    // ------------------------------------------------------------------
+    // Category pictures (أقسام المكونات)
+    // ------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<CategoryDto> listCategories() {
+        return categoryImages.all().entrySet().stream()
+                .map(e -> new CategoryDto(e.getKey(), e.getValue()))
+                .toList();
+    }
+
+    public CategoryDto setCategoryImage(String code, CategoryImageRequest req) {
+        if (!CategoryImageStore.CODES.contains(code)) {
+            throw new NotFoundException("Category not found: " + code);
+        }
+        String image = blankToNull(req.image());
+        String old = categoryImages.find(code).orElse(null);
+        categoryImages.set(code, image);
+        images.replaced(old, image);
+        return new CategoryDto(code, image);
     }
 
     // ------------------------------------------------------------------
@@ -110,9 +141,13 @@ public class AdminService {
                             + " وصفة. شيله من الوصفات الأول.");
         }
         ingredients.delete(i);
+        images.replaced(i.getImage(), null);
     }
 
-    private static void apply(Ingredient i, IngredientRequest req) {
+    private void apply(Ingredient i, IngredientRequest req) {
+        String image = blankToNull(req.image());
+        images.replaced(i.getImage(), image);
+        i.setImage(image);
         i.setEmoji(blankToNull(req.emoji()));
         i.setStaple(req.staple());
         i.setSelectable(req.selectable());
@@ -133,7 +168,8 @@ public class AdminService {
     private static AdminIngredientDto toAdminDto(Ingredient i, long usedInDishes) {
         return new AdminIngredientDto(
                 i.getId(), i.getName(), i.getEmoji(), i.isStaple(), i.isSelectable(),
-                i.getSortOrder(), i.getAliases().stream().sorted().toList(), usedInDishes, i.getCategory());
+                i.getSortOrder(), i.getAliases().stream().sorted().toList(), usedInDishes, i.getCategory(),
+                i.getImage());
     }
 
     // ------------------------------------------------------------------
@@ -190,14 +226,21 @@ public class AdminService {
     }
 
     public void deleteDish(String id) {
-        dishes.delete(findDish(id));
+        Dish dish = findDish(id);
+        dishes.delete(dish);
+        images.replaced(dish.getCardImage(), null);
+        images.replaced(dish.getHeroImage(), null);
     }
 
     private Dish findDish(String id) {
         return dishes.findById(id).orElseThrow(() -> new NotFoundException("Dish not found: " + id));
     }
 
-    private static void applyFields(Dish dish, DishRequest req) {
+    private void applyFields(Dish dish, DishRequest req) {
+        String card = blankToNull(req.cardImage());
+        String hero = blankToNull(req.heroImage());
+        images.replaced(dish.getCardImage(), card);
+        images.replaced(dish.getHeroImage(), hero);
         dish.setName(req.name().trim());
         dish.setSubtitle(blankToNull(req.subtitle()));
         dish.setMinutes(req.minutes());
@@ -206,8 +249,8 @@ public class AdminService {
         dish.setCardColor(req.cardColor().toUpperCase());
         dish.setBaseColor(req.baseColor().toUpperCase());
         dish.setToppingColor(req.toppingColor().toUpperCase());
-        dish.setCardImage(blankToNull(req.cardImage()));
-        dish.setHeroImage(blankToNull(req.heroImage()));
+        dish.setCardImage(card);
+        dish.setHeroImage(hero);
         dish.setActive(req.active());
         dish.replaceMoods(req.moods() == null ? Set.of() : req.moods());
         dish.replaceMeals(req.meals());

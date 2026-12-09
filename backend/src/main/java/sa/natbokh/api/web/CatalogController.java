@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import sa.natbokh.api.service.CatalogService;
+import sa.natbokh.api.web.dto.Dtos.CategoryDto;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 import sa.natbokh.api.web.dto.Dtos.IngredientDto;
 
@@ -30,6 +31,12 @@ public class CatalogController {
     @GetMapping("/dishes")
     public List<DishDto> dishes() {
         return catalog.listDishes();
+    }
+
+    /** Ingredient groups on Home with their uploaded pictures (null = the app's own picture). */
+    @GetMapping("/categories")
+    public List<CategoryDto> categories() {
+        return catalog.listCategories();
     }
 
     @GetMapping("/dishes/{id}")

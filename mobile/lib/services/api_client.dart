@@ -117,6 +117,17 @@ class ApiClient {
     ];
   }
 
+  /// Uploaded pictures of the Home ingredient groups: code (PROTEIN…) -> address.
+  /// Groups without a picture are left out.
+  Future<Map<String, String>> fetchCategoryImages() async {
+    final list = await _getList('/api/v1/categories');
+    return {
+      for (final j in list)
+        if ((j as Map<String, dynamic>)['image'] case final String image when image.isNotEmpty)
+          j['code'] as String: image,
+    };
+  }
+
   /// Starts an AI job. [fresh] skips the server cache ("اقتراحات تانية").
   /// [exclude]: dish names already on screen ("اقتراحات أكتر").
   /// Throws [AiLimitException] when this phone used today's AI requests.
@@ -289,6 +300,20 @@ class ApiClient {
     _accountJson(res);
   }
 
+  /// "الأكتر طبخاً النهارده": dishes most people cooked today, most first.
+  Future<List<TrendingDish>> fetchTrendingToday() async {
+    final list = await _getList('/api/v1/cooked/today');
+    final out = <TrendingDish>[];
+    for (final j in list) {
+      try {
+        out.add(TrendingDish.fromJson(j as Map<String, dynamic>));
+      } catch (_) {
+        // Skip a dish this app version can't read.
+      }
+    }
+    return out;
+  }
+
   /// Egyptian voice (mp3) for one cook-mode step, or null when the server has
   /// no voice right now (the app then uses the phone's own voice).
   Future<Uint8List?> fetchStepAudio(String dishId, int index) =>
@@ -376,6 +401,19 @@ class CookedItem {
       dish: dish,
     );
   }
+}
+
+/// One dish on "الأكتر طبخاً النهارده". [cooks] = how many people cooked it today.
+class TrendingDish {
+  const TrendingDish(this.dish, this.cooks);
+
+  final Dish dish;
+  final int cooks;
+
+  factory TrendingDish.fromJson(Map<String, dynamic> j) => TrendingDish(
+        Dish.fromJson(j['dish'] as Map<String, dynamic>),
+        (j['cooks'] as num?)?.toInt() ?? 0,
+      );
 }
 
 class UnauthorizedApiException implements Exception {

@@ -9,8 +9,10 @@ import sa.natbokh.api.domain.CookStep;
 import sa.natbokh.api.domain.Dish;
 import sa.natbokh.api.domain.DishIngredient;
 import sa.natbokh.api.domain.Ingredient;
+import sa.natbokh.api.images.CategoryImageStore;
 import sa.natbokh.api.repository.DishRepository;
 import sa.natbokh.api.repository.IngredientRepository;
+import sa.natbokh.api.web.dto.Dtos.CategoryDto;
 import sa.natbokh.api.web.dto.Dtos.CookStepDto;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 import sa.natbokh.api.web.dto.Dtos.DishIngredientDto;
@@ -31,11 +33,21 @@ public class CatalogService {
     private final DishRepository dishes;
     private final IngredientRepository ingredients;
     private final AiDishStore aiDishes;
+    private final CategoryImageStore categoryImages;
 
-    public CatalogService(DishRepository dishes, IngredientRepository ingredients, AiDishStore aiDishes) {
+    public CatalogService(DishRepository dishes, IngredientRepository ingredients, AiDishStore aiDishes,
+                          CategoryImageStore categoryImages) {
         this.dishes = dishes;
         this.ingredients = ingredients;
         this.aiDishes = aiDishes;
+        this.categoryImages = categoryImages;
+    }
+
+    /** Ingredient groups and their uploaded pictures, in the order shown on Home. */
+    public List<CategoryDto> listCategories() {
+        return categoryImages.all().entrySet().stream()
+                .map(e -> new CategoryDto(e.getKey(), e.getValue()))
+                .toList();
     }
 
     public List<IngredientDto> listIngredients() {
@@ -85,7 +97,8 @@ public class CatalogService {
                 i.isStaple(),
                 i.isSelectable(),
                 i.getAliases().stream().sorted().toList(),
-                i.getCategory());
+                i.getCategory(),
+                i.getImage());
     }
 
     static DishDto toDto(Dish d) {

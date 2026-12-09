@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/dish.dart';
+import 'app_image.dart';
 import 'plate_illustration.dart';
 
 /// The dish's top-down photo, or the drawn plate when there is no photo yet.
@@ -31,12 +32,12 @@ class DishCardImage extends StatelessWidget {
           ),
         ],
       ),
-      child: Image.asset(
-        path,
+      child: AppImage(
+        path: path,
         width: size,
         height: size,
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => fallback,
+        fallback: fallback,
       ),
     );
   }

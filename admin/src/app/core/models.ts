@@ -88,6 +88,8 @@ export interface AdminIngredient {
   aliases: string[];
   usedInDishes: number;
   category: IngredientCategory | null;
+  /** Uploaded photo (/api/v1/images/…); the app shows the emoji when there is none. */
+  image: string | null;
 }
 
 export interface IngredientRequest {
@@ -99,6 +101,18 @@ export interface IngredientRequest {
   aliases: string[];
   /** '' = no group (staples). */
   category: IngredientCategory | '';
+  /** '' = no photo. */
+  image: string;
+}
+
+/** What an uploaded photo belongs to (also the start of its file name on the server). */
+export type ImageKind = 'dish' | 'ingredient' | 'category';
+
+/** GET /api/v1/admin/categories: the picture of each ingredient group tile in the app. */
+export interface CategoryImage {
+  code: IngredientCategory;
+  /** null = the app's own built-in picture. */
+  image: string | null;
 }
 
 export interface Stats {

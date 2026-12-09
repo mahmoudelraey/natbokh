@@ -20,7 +20,12 @@ public final class Dtos {
             boolean staple,
             boolean selectable,
             List<String> aliases,
-            String category) {
+            String category,
+            String image) {
+    }
+
+    /** Picture for an ingredient group tile on Home ({@code image} null = the app's own picture). */
+    public record CategoryDto(String code, String image) {
     }
 
     public record DishIngredientDto(String name, double qty, String unit) {

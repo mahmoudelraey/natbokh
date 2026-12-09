@@ -16,12 +16,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AiDishMapperTest {
 
     private final AiDishMapper mapper = new AiDishMapper(List.of(
-            new IngredientDto("فراخ", "🍗", false, true, List.of("دجاج"), null),
-            new IngredientDto("بصل", "🧅", false, true, List.of(), null),
-            new IngredientDto("رز", "🍚", false, true, List.of("أرز"), null),
-            new IngredientDto("طماطم", "🍅", false, true, List.of("بندورة"), null),
-            new IngredientDto("زيت", null, true, false, List.of(), null),
-            new IngredientDto("ملح", null, true, false, List.of(), null)));
+            new IngredientDto("فراخ", "🍗", false, true, List.of("دجاج"), null, null),
+            new IngredientDto("بصل", "🧅", false, true, List.of(), null, null),
+            new IngredientDto("رز", "🍚", false, true, List.of("أرز"), null, null),
+            new IngredientDto("طماطم", "🍅", false, true, List.of("بندورة"), null, null),
+            new IngredientDto("زيت", null, true, false, List.of(), null, null),
+            new IngredientDto("ملح", null, true, false, List.of(), null, null)));
 
     @Test
     void mapsSpellingsToCatalogNames() {

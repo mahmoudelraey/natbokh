@@ -26,4 +26,7 @@ public interface UserStore {
     List<CookedEntry> cookedSince(long userId, Instant since, int limit);
 
     boolean deleteCooked(long userId, long entryId);
+
+    /** Dishes cooked by the most different users since {@code since}, most first. */
+    List<TrendingDish> mostCookedSince(Instant since, int limit);
 }

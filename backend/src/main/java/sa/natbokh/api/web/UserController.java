@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 import sa.natbokh.api.user.CookedEntry;
 import sa.natbokh.api.user.UserAccount;
 import sa.natbokh.api.user.UserService;
@@ -21,6 +23,7 @@ import sa.natbokh.api.web.dto.UserDtos.CookedRequest;
 import sa.natbokh.api.web.dto.UserDtos.HistoryDto;
 import sa.natbokh.api.web.dto.UserDtos.LoginRequest;
 import sa.natbokh.api.web.dto.UserDtos.LoginResponse;
+import sa.natbokh.api.web.dto.UserDtos.TrendingDto;
 import sa.natbokh.api.web.dto.UserDtos.UserDto;
 
 /**
@@ -81,6 +84,12 @@ public class UserController {
     public void deleteCooked(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
                              @PathVariable long id) {
         users.deleteCooked(users.authenticate(auth), id);
+    }
+
+    /** "الأكتر طبخاً النهارده" on the home screen. Public: no login needed to see it. */
+    @GetMapping("/cooked/today")
+    public List<TrendingDto> trendingToday() {
+        return users.trendingToday().stream().map(t -> new TrendingDto(t.dish(), t.cooks())).toList();
     }
 
     private static UserDto toDto(UserAccount u) {

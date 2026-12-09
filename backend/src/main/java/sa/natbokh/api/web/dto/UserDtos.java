@@ -30,4 +30,8 @@ public final class UserDtos {
 
     public record HistoryDto(List<CookedDto> items) {
     }
+
+    /** "الأكتر طبخاً النهارده": {@code cooks} = how many people cooked it today. */
+    public record TrendingDto(DishDto dish, int cooks) {
+    }
 }

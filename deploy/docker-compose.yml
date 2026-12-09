@@ -13,6 +13,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
     volumes:
       - db-data:/var/lib/postgresql/data
+    # Only on the Droplet itself (127.0.0.1), never the internet: lets IntelliJ / DBeaver
+    # connect through an SSH tunnel. 5433 because FieldOps' database already uses 5432.
+    ports:
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U natbokh -d natbokh"]
       interval: 10s
@@ -32,6 +36,7 @@ services:
       # Encrypts the API keys saved in the database. Set once, never change.
       SETTINGS_SECRET: ${SETTINGS_SECRET:?Set SETTINGS_SECRET in deploy/.env}
       TTS_CACHE_DIR: /data/tts
+      IMAGES_DIR: /data/images
       # All other settings live in the database (Flyway seed + admin → الإعدادات).
       # First start only: the admin password if none is saved yet, and old keys still in .env
       # (copied into the database once, encrypted). Delete them from .env afterwards.
@@ -48,6 +53,8 @@ services:
     volumes:
       # Generated voice files: made once, reused by every user, kept across deploys.
       - tts-data:/data/tts
+      # Photos uploaded from the admin (the database only keeps their addresses).
+      - images-data:/data/images
 
   web:
     build: ../admin
@@ -70,5 +77,6 @@ services:
 volumes:
   db-data:
   tts-data:
+  images-data:
   caddy-data:
   caddy-config:

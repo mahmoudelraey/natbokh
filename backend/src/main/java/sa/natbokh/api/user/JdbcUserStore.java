@@ -84,4 +84,24 @@ public class JdbcUserStore implements UserStore {
     public boolean deleteCooked(long userId, long entryId) {
         return jdbc.update("DELETE FROM cooked_dish WHERE id = ? AND user_id = ?", entryId, userId) > 0;
     }
+
+    @Override
+    public List<TrendingDish> mostCookedSince(Instant since, int limit) {
+        return jdbc.query("""
+                SELECT t.dish_id, t.cooks, latest.dish_name, latest.dish_json
+                  FROM (SELECT dish_id, COUNT(DISTINCT user_id) AS cooks, MAX(cooked_at) AS last_at
+                          FROM cooked_dish
+                         WHERE cooked_at >= ?
+                         GROUP BY dish_id
+                         ORDER BY cooks DESC, last_at DESC
+                         LIMIT ?) t
+                  CROSS JOIN LATERAL (
+                        SELECT dish_name, dish_json FROM cooked_dish c
+                         WHERE c.dish_id = t.dish_id AND c.cooked_at >= ?
+                         ORDER BY c.cooked_at DESC LIMIT 1) latest
+                 ORDER BY t.cooks DESC, t.last_at DESC
+                """, (rs, i) -> new TrendingDish(rs.getString("dish_id"), rs.getString("dish_name"),
+                        rs.getString("dish_json"), rs.getInt("cooks")),
+                Timestamp.from(since), limit, Timestamp.from(since));
+    }
 }

@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mobile-web",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d mobile && flutter run -d web-server --web-port=5180 --dart-define=API_URL=http://localhost:8080"
+      ],
+      "port": 5180
+    }
+  ]
+}

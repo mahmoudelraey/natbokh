@@ -2,6 +2,7 @@ package sa.natbokh.api.web;
 
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,15 +12,22 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import sa.natbokh.api.images.ImageStorage;
 import sa.natbokh.api.service.AdminService;
 import sa.natbokh.api.web.dto.AdminDtos.ActiveRequest;
 import sa.natbokh.api.web.dto.AdminDtos.AdminIngredientDto;
+import sa.natbokh.api.web.dto.AdminDtos.CategoryImageRequest;
 import sa.natbokh.api.web.dto.AdminDtos.DishRequest;
+import sa.natbokh.api.web.dto.AdminDtos.ImageUploadDto;
 import sa.natbokh.api.web.dto.AdminDtos.IngredientRequest;
 import sa.natbokh.api.web.dto.AdminDtos.MeDto;
 import sa.natbokh.api.web.dto.AdminDtos.StatsDto;
+import sa.natbokh.api.web.dto.Dtos.CategoryDto;
 import sa.natbokh.api.web.dto.Dtos.DishDto;
 
 import java.util.List;
@@ -30,9 +38,36 @@ import java.util.List;
 public class AdminController {
 
     private final AdminService admin;
+    private final ImageStorage images;
 
-    public AdminController(AdminService admin) {
+    public AdminController(AdminService admin, ImageStorage images) {
         this.admin = admin;
+        this.images = images;
+    }
+
+    // ---- Images ----
+
+    /**
+     * Uploads a photo (JPG/PNG/WebP, up to 5 MB) into the images folder and returns its address.
+     * The admin then saves that address with the dish, ingredient or category; a replaced photo
+     * is deleted from the folder at that point. {@code kind}: dish, ingredient or category.
+     */
+    @PostMapping(path = "/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ImageUploadDto uploadImage(@RequestParam String kind, @RequestPart("file") MultipartFile file) {
+        return new ImageUploadDto(images.save(kind, file));
+    }
+
+    // ---- Category pictures (أقسام المكونات) ----
+
+    @GetMapping("/categories")
+    public List<CategoryDto> categories() {
+        return admin.listCategories();
+    }
+
+    @PutMapping("/categories/{code}")
+    public CategoryDto setCategoryImage(@PathVariable String code, @Valid @RequestBody CategoryImageRequest req) {
+        return admin.setCategoryImage(code, req);
     }
 
     /** Used by the admin app's login screen to check the credentials. */
