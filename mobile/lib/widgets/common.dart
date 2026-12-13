@@ -437,8 +437,27 @@ class SectionLabel extends StatelessWidget {
   }
 }
 
-void showSoon(BuildContext context, String message) {
+void showSoon(BuildContext context, String message) => showMessage(context, message);
+
+/// Every message at the bottom of the screen goes through here: it closes by
+/// itself after [duration] (also when it has a button, which Flutter would
+/// otherwise keep on screen until tapped) and always has × to close it now.
+void showMessage(
+  BuildContext context,
+  String message, {
+  String? actionLabel,
+  VoidCallback? onAction,
+  Duration duration = const Duration(seconds: 4),
+}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(SnackBar(
+      content: Text(message),
+      duration: duration,
+      persist: false,
+      showCloseIcon: true,
+      action: actionLabel == null || onAction == null
+          ? null
+          : SnackBarAction(label: actionLabel, onPressed: onAction),
+    ));
 }

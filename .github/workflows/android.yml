@@ -5,6 +5,7 @@
 # Release signing + real ads (Settings → Secrets and variables → Actions):
 #   Secrets:   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   Variables: ADMOB_APP_ID, ADMOB_BANNER_ANDROID   (without them: Google's test ads)
+#              GOOGLE_SERVER_CLIENT_ID   ("Web client" id from Google Cloud; without it Google login is off)
 name: Android APK
 
 on:
@@ -35,6 +36,7 @@ jobs:
       API_URL: ${{ inputs.api_url || vars.API_URL || 'https://natbokh.duckdns.org' }}
       ADMOB_APP_ID: ${{ vars.ADMOB_APP_ID }}
       ADMOB_BANNER_ANDROID: ${{ vars.ADMOB_BANNER_ANDROID }}
+      GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
 
     steps:
       - uses: actions/checkout@v4
@@ -89,6 +91,11 @@ jobs:
           ARGS="--release --build-number=${{ github.run_number }} --dart-define=API_URL=$API_URL"
           if [ -n "$ADMOB_BANNER_ANDROID" ]; then
             ARGS="$ARGS --dart-define=ADMOB_BANNER_ANDROID=$ADMOB_BANNER_ANDROID"
+          fi
+          if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
+            ARGS="$ARGS --dart-define=GOOGLE_SERVER_CLIENT_ID=$GOOGLE_SERVER_CLIENT_ID"
+          else
+            echo "::warning::GOOGLE_SERVER_CLIENT_ID is not set: login with Google will be off in this build"
           fi
           flutter build apk $ARGS
           flutter build appbundle $ARGS

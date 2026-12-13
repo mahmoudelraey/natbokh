@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../data/catalog.dart';
 import '../../state/trending_state.dart';
+import '../../services/timer_notifications.dart';
 
 /// First screen at every start: the logo on the warm kitchen color while the
 /// dishes and "الأكتر طبخاً النهارده" load in the background, then Home.
@@ -47,6 +48,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
     sub.close();
     final rest = SplashScreen.minTime - DateTime.now().difference(started);
     if (rest > Duration.zero) await Future<void>.delayed(rest);
+    await TimerNotifications.ready(); // learns whether a reminder opened the app
     _goHome();
   }
 
@@ -54,6 +56,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
     if (!mounted || _left) return;
     _left = true;
     context.go('/');
+    // Opened from a meal reminder about planned dishes: show the plan.
+    final route = TimerNotifications.launchRoute;
+    TimerNotifications.launchRoute = null;
+    if (route != null && route != '/') context.push(route);
   }
 
   @override

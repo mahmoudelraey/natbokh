@@ -229,7 +229,7 @@ class ApiClient {
     return jsonDecode(body);
   }
 
-  // ---- account: mobile-number login and "أكلاتي" ----
+  // ---- account: "Sign in with Google" and "أكلاتي" ----
 
   Map<String, String> _auth(String token) => {
         'Accept': 'application/json',
@@ -251,11 +251,15 @@ class ApiClient {
     return _jsonOrThrow(res);
   }
 
-  Future<LoginResult> login({required String phone, String? name}) async {
+  /// Logs in with Google's ID token. [currentToken]: the phone's old mobile-number
+  /// login, if any; the server then moves that account (and its history) to Google.
+  Future<LoginResult> loginWithGoogle(String idToken, {String? currentToken}) async {
     final res = await _send(_client.post(
-      Uri.parse('$baseUrl/api/v1/auth/login'),
-      headers: {'Accept': 'application/json', 'Content-Type': 'application/json; charset=utf-8'},
-      body: jsonEncode({'phone': phone, if (name != null && name.trim().isNotEmpty) 'name': name.trim()}),
+      Uri.parse('$baseUrl/api/v1/auth/google'),
+      headers: currentToken == null
+          ? {'Accept': 'application/json', 'Content-Type': 'application/json; charset=utf-8'}
+          : _auth(currentToken),
+      body: jsonEncode({'idToken': idToken}),
     ));
     return LoginResult.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
   }
@@ -292,6 +296,80 @@ class ApiClient {
       body: jsonEncode({'dishId': dish.id, if (dish.id.startsWith('ai-')) 'dish': dish.toJson()}),
     ));
     return CookedItem.fromJson(_accountJson(res) as Map<String, dynamic>);
+  }
+
+  /// A dish from a shared link that isn't on this phone (catalog or a kept AI dish).
+  /// Null when it doesn't exist (any more).
+  Future<Dish?> fetchSharedDish(String id) async {
+    final res = await _send(_client.get(
+      Uri.parse('$baseUrl/api/v1/shared/dishes/${Uri.encodeComponent(id)}'),
+      headers: {'Accept': 'application/json'},
+    ));
+    if (res.statusCode == 404) return null;
+    return Dish.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
+  }
+
+  /// The link people get when a dish is shared: opens the app, or a web page with the recipe.
+  static String shareLink(String dishId) => '$kApiBaseUrl/d/${Uri.encodeComponent(dishId)}';
+
+  // ---- ratings ----
+
+  /// Average, count and newest comments for a dish (recipe page).
+  Future<DishRatings> fetchRatings(String dishId) async {
+    final res = await _send(_client.get(
+      Uri.parse('$baseUrl/api/v1/dishes/${Uri.encodeComponent(dishId)}/ratings'),
+      headers: {'Accept': 'application/json'},
+    ));
+    return DishRatings.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
+  }
+
+  /// "قيّم الأكلة" after cooking: one rating per phone per dish (again = replaces it).
+  /// Logged in ([token]) = the first name is shown next to the comment.
+  Future<DishRatings> rateDish(Dish dish, {required int stars, String? comment, String? token}) async {
+    final res = await _send(_client.post(
+      Uri.parse('$baseUrl/api/v1/dishes/${Uri.encodeComponent(dish.id)}/ratings'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Device-Id': await deviceId(),
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'stars': stars,
+        if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+        if (dish.id.startsWith('ai-')) 'dish': dish.toJson(),
+      }),
+    ));
+    return DishRatings.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
+  }
+
+  // ---- "المفضلة" on the account ----
+
+  Future<List<Dish>> fetchFavorites(String token) async {
+    final res = await _send(_client.get(Uri.parse('$baseUrl/api/v1/me/favorites'), headers: _auth(token)));
+    final items = _accountJson(res) as List? ?? const [];
+    return [
+      for (final j in items)
+        if ((j as Map<String, dynamic>)['dish'] case final Map<String, dynamic> d) Dish.fromJson(d),
+    ];
+  }
+
+  /// The recipe copy is sent for AI dishes, in case the server never saved that one.
+  Future<void> addFavorite(String token, Dish dish) async {
+    final res = await _send(_client.put(
+      Uri.parse('$baseUrl/api/v1/me/favorites/${Uri.encodeComponent(dish.id)}'),
+      headers: _auth(token),
+      body: jsonEncode({if (dish.id.startsWith('ai-')) 'dish': dish.toJson()}),
+    ));
+    if (res.statusCode != 204) _accountJson(res);
+  }
+
+  Future<void> removeFavorite(String token, String dishId) async {
+    final res = await _send(_client.delete(
+      Uri.parse('$baseUrl/api/v1/me/favorites/${Uri.encodeComponent(dishId)}'),
+      headers: _auth(token),
+    ));
+    if (res.statusCode != 204) _accountJson(res);
   }
 
   /// Not logged in: counts the cook on "الأكتر طبخاً النهارده" only (once per
@@ -362,19 +440,59 @@ class ApiClient {
   }
 }
 
+class DishRatings {
+  const DishRatings({required this.average, required this.count, required this.reviews});
+
+  final double average;
+  final int count;
+  final List<DishReview> reviews;
+
+  factory DishRatings.fromJson(Map<String, dynamic> j) => DishRatings(
+        average: (j['average'] as num?)?.toDouble() ?? 0,
+        count: (j['count'] as num?)?.toInt() ?? 0,
+        reviews: [
+          for (final r in (j['reviews'] as List? ?? const []))
+            DishReview.fromJson(r as Map<String, dynamic>),
+        ],
+      );
+}
+
+class DishReview {
+  const DishReview({this.name, required this.stars, required this.comment, required this.at});
+
+  /// First name, or null for someone not logged in.
+  final String? name;
+  final int stars;
+  final String comment;
+  final DateTime at;
+
+  factory DishReview.fromJson(Map<String, dynamic> j) => DishReview(
+        name: j['name'] as String?,
+        stars: (j['stars'] as num).toInt(),
+        comment: j['comment'] as String? ?? '',
+        at: DateTime.tryParse(j['at'] as String? ?? '')?.toLocal() ?? DateTime.now(),
+      );
+}
+
 class LoginResult {
-  const LoginResult({required this.token, required this.phone, this.name});
+  const LoginResult({required this.token, this.phone, this.name, this.email, this.photoUrl});
 
   final String token;
-  final String phone;
+
+  /// Only on accounts from the old mobile-number login.
+  final String? phone;
   final String? name;
+  final String? email;
+  final String? photoUrl;
 
   factory LoginResult.fromJson(Map<String, dynamic> j) {
     final user = j['user'] as Map<String, dynamic>? ?? const {};
     return LoginResult(
       token: j['token'] as String,
-      phone: user['phone'] as String? ?? '',
+      phone: user['phone'] as String?,
       name: user['name'] as String?,
+      email: user['email'] as String?,
+      photoUrl: user['photoUrl'] as String?,
     );
   }
 }

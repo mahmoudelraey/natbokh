@@ -123,13 +123,13 @@ class _DishDeckState extends ConsumerState<DishDeck> {
       if (!menu.contains(match.dish.id)) {
         ref.read(menuProvider.notifier).add(match.dish);
       }
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          content: Text('اتضافت ${match.dish.name} لمنيو النهارده'),
-          duration: const Duration(seconds: 2),
-          action: SnackBarAction(label: 'المنيو', onPressed: () => context.push('/menu')),
-        ));
+      showMessage(
+        context,
+        'اتضافت ${match.dish.name} لمنيو النهارده',
+        actionLabel: 'المنيو',
+        onAction: () => context.push('/menu'),
+        duration: const Duration(seconds: 3),
+      );
     }
     _skip();
   }

@@ -15,6 +15,7 @@ import '../../services/timer_notifications.dart';
 import '../../services/timer_sounds.dart';
 import '../../state/cooked_actions.dart';
 import '../../state/menu_state.dart';
+import '../../services/app_review.dart';
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
@@ -147,25 +148,41 @@ class _CookScreenState extends ConsumerState<CookScreen> with WidgetsBindingObse
     }
   }
 
-  /// Last step done. For AI dishes ask "الأكلة نجحت معاك؟": enough real
+  /// Last step done: "قيّم الأكلة" (stars + an optional comment) for every dish.
+  /// For AI dishes the stars also count as 👍 (4–5) / 👎 (1–2): enough real
   /// completions with 👍 make the dish trusted for everyone.
   Future<void> _finish() async {
     _stopTimer();
     _sounds.stopRinging();
-    // Saved while the user answers "did it work?"; the result is told at the end
+    // Saved while the user rates; the result is told at the end
     // (an earlier hint would be hidden by the sheet and the "thanks" message).
     final saving = _saveToHistory();
     final id = widget.dishId;
+    final dish = _dish;
+    final seconds = DateTime.now().difference(_startedAt).inSeconds;
+    final rating = dish == null
+        ? null
+        : await showModalBottomSheet<_Rating>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            builder: (_) => _RateDishSheet(dishName: dish.name),
+          );
+    // Fire and forget: the user goes home right away. (Read everything now:
+    // `ref` can't be used after this screen is closed.)
+    final api = ref.read(apiClientProvider);
+    final token = ref.read(sessionProvider)?.token;
+    if (dish != null && rating != null) {
+      unawaited(() async {
+        try {
+          await api.rateDish(dish, stars: rating.stars, comment: rating.comment, token: token);
+        } catch (_) {
+          // Offline: the rating is lost, the cook still counts.
+        }
+      }());
+    }
     if (isAiDish(id)) {
-      final seconds = DateTime.now().difference(_startedAt).inSeconds;
-      final liked = await showModalBottomSheet<bool?>(
-        context: context,
-        showDragHandle: true,
-        builder: (_) => const _DidItWorkSheet(),
-      );
-      // Fire and forget: the user goes home right away. (Read the client now:
-      // `ref` can't be used after this screen is closed.)
-      final api = ref.read(apiClientProvider);
+      final liked = rating == null || rating.stars == 3 ? null : rating.stars >= 4;
       unawaited(() async {
         await api.sendAiFeedback(
           dishId: id,
@@ -175,10 +192,11 @@ class _CookScreenState extends ConsumerState<CookScreen> with WidgetsBindingObse
           liked: liked,
         );
       }());
-      if (!mounted) return;
-      if (liked != null) {
-        showSoon(context, liked ? 'شكرًا! هنرشّحها لناس أكتر 💚' : 'شكرًا، هنحسّن الاقتراحات');
-      }
+    }
+    if (!mounted) return;
+    if (rating != null) {
+      showSoon(context, rating.stars >= 4 ? 'شكرًا! هنرشّحها لناس أكتر 💚' : 'شكرًا، رأيك بيحسّن الاقتراحات');
+      if (rating.stars >= 4) unawaited(AppReview.afterGoodCook());
     }
     final saved = await saving;
     if (!mounted) return;
@@ -665,63 +683,108 @@ class _TimerCard extends StatelessWidget {
   }
 }
 
-/// "الأكلة نجحت معاك؟" — returns true (👍), false (👎) or null (skipped).
-class _DidItWorkSheet extends StatelessWidget {
-  const _DidItWorkSheet();
+/// What the user gave the dish in "قيّم الأكلة".
+class _Rating {
+  const _Rating(this.stars, this.comment);
+
+  final int stars;
+  final String? comment;
+}
+
+/// "قيّم الأكلة": 1–5 stars and an optional comment. Null when skipped.
+class _RateDishSheet extends StatefulWidget {
+  const _RateDishSheet({required this.dishName});
+
+  final String dishName;
+
+  @override
+  State<_RateDishSheet> createState() => _RateDishSheetState();
+}
+
+class _RateDishSheetState extends State<_RateDishSheet> {
+  static const _labels = ['', 'منفعتش 😕', 'مش أوي', 'كويسة', 'حلوة 😋', 'تحفة! 🤩'];
+
+  int _stars = 0;
+  final _comment = TextEditingController();
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    Widget choice(String emoji, String label, bool value, Color color) => Expanded(
-          child: Material(
-            color: color,
-            borderRadius: BorderRadius.circular(26),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(26),
-              onTap: () => Navigator.of(context).pop(value),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Column(
-                  children: [
-                    Text(emoji, style: const TextStyle(fontSize: 34)),
-                    const SizedBox(height: 6),
-                    Text(label,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('الأكلة نجحت معاك؟',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
-            const SizedBox(height: 6),
-            Text('رأيك بيخلّي الوصفة الحلوة توصل لناس أكتر',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: p.muted)),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                choice('👍', 'نجحت', true, AppColors.lime),
-                const SizedBox(width: 12),
-                choice('👎', 'منفعتش', false, AppColors.coral),
-              ],
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text('تخطّي', style: TextStyle(fontSize: 15, color: p.muted)),
-            ),
-          ],
+        padding: EdgeInsets.fromLTRB(22, 0, 22, 18 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('الأكلة نجحت معاك؟',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
+              const SizedBox(height: 6),
+              Text('قيّم ${widget.dishName}، رأيك بيخلّي الوصفة الحلوة توصل لناس أكتر',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, height: 1.5, color: p.muted)),
+              const SizedBox(height: 16),
+              // Stars read right to left in Arabic, like the rest of the screen.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 1; i <= 5; i++)
+                    Semantics(
+                      button: true,
+                      selected: _stars == i,
+                      label: '$i من ٥',
+                      excludeSemantics: true,
+                      child: IconButton(
+                        iconSize: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        onPressed: () => setState(() => _stars = i),
+                        icon: Icon(
+                          i <= _stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                          color: i <= _stars ? AppColors.amber : p.faint,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(
+                height: 24,
+                child: Text(_labels[_stars],
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _comment,
+                maxLength: 300,
+                minLines: 2,
+                maxLines: 4,
+                textInputAction: TextInputAction.newline,
+                style: TextStyle(fontSize: 15, color: p.text),
+                decoration: const InputDecoration(
+                  hintText: 'اكتب تعليق للي هيطبخوها بعدك (اختياري)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed: _stars == 0
+                    ? null
+                    : () => Navigator.of(context).pop(_Rating(_stars, _comment.text.trim())),
+                child: const Text('ابعت التقييم'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text('تخطّي', style: TextStyle(fontSize: 15, color: p.muted)),
+              ),
+            ],
+          ),
         ),
       ),
     );

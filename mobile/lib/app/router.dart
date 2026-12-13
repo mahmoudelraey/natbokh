@@ -7,6 +7,7 @@ import '../features/cook/cook_screen.dart';
 import '../features/favorites/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/menu/menu_screen.dart';
+import '../features/plan/plan_screen.dart';
 import '../features/more/more_screen.dart';
 import '../features/recipe/recipe_screen.dart';
 import '../features/splash/splash_screen.dart';
@@ -68,6 +69,11 @@ final appRouter = GoRouter(
       path: '/trending',
       builder: (context, state) => const TrendingScreen(),
     ),
+    // A shared dish link (https://<domain>/d/<id>) opened in the app.
+    GoRoute(
+      path: '/d/:id',
+      redirect: (context, state) => '/recipe/${Uri.encodeComponent(state.pathParameters['id']!)}',
+    ),
     GoRoute(
       path: '/recipe/:id',
       builder: (context, state) =>
@@ -84,6 +90,11 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/menu',
       builder: (context, state) => const MenuScreen(),
+    ),
+    // "خطة الأسبوع"; ?tab=shopping opens the shopping list.
+    GoRoute(
+      path: '/plan',
+      builder: (context, state) => PlanScreen(shopping: state.uri.queryParameters['tab'] == 'shopping'),
     ),
   ],
 );

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/router.dart';
 import '../models/dish.dart';
+import '../widgets/common.dart';
 import '../services/api_client.dart';
 import 'history_state.dart';
 import 'menu_state.dart';
@@ -43,13 +44,13 @@ Future<SaveCookedResult> saveCooked(ProviderContainer container, Dish dish) asyn
 
 /// Not logged in: a hint with a shortcut to log in.
 void showLoginToSave(BuildContext context) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: const Text('سجّل برقم موبايلك عشان نحفظلك الأكلات اللي بتطبخها'),
-      duration: const Duration(seconds: 6),
-      action: SnackBarAction(label: 'سجّل', onPressed: () => appRouter.push('/login')),
-    ));
+  showMessage(
+    context,
+    'ادخل بحساب جوجل عشان نحفظلك الأكلات اللي بتطبخها',
+    actionLabel: 'سجّل',
+    onAction: () => appRouter.push('/login'),
+    duration: const Duration(seconds: 6),
+  );
 }
 
 /// Did the user already save [dishId] today (local time)?

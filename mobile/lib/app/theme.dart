@@ -291,6 +291,8 @@ ThemeData buildAppTheme(Brightness brightness) {
       backgroundColor: p.contrast,
       contentTextStyle: TextStyle(color: p.onContrast, fontFamily: fontFamily),
       actionTextColor: p.isDark ? p.accent2 : p.accent,
+      showCloseIcon: true,
+      closeIconColor: p.onContrast.withValues(alpha: 0.7),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     extensions: [p],

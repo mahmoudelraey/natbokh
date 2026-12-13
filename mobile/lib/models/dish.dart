@@ -162,6 +162,7 @@ class Dish {
     this.baseServings = 4,
     this.cardImage,
     this.heroImage,
+    this.imageCredit,
   });
 
   final String id;
@@ -188,6 +189,9 @@ class Dish {
   /// Wide photo for the recipe header.
   final String? heroImage;
 
+  /// Who took the photo when it isn't ours (AI dishes: a Pexels photographer).
+  final ImageCredit? imageCredit;
+
   factory Dish.fromJson(Map<String, dynamic> j) => Dish(
         id: j['id'] as String,
         name: j['name'] as String,
@@ -208,6 +212,7 @@ class Dish {
         toppingColor: _hexColor(j['toppingColor'], const Color(0xFFB5652B)),
         cardImage: j['cardImage'] as String?,
         heroImage: j['heroImage'] as String?,
+        imageCredit: ImageCredit.fromJson(j['imageCredit']),
         ingredients: [
           for (final i in (j['ingredients'] as List? ?? const []))
             RecipeIngredient.fromJson(i as Map<String, dynamic>),
@@ -233,6 +238,7 @@ class Dish {
         'toppingColor': _hex(toppingColor),
         'cardImage': cardImage,
         'heroImage': heroImage,
+        if (imageCredit != null) 'imageCredit': imageCredit!.toJson(),
         'ingredients': [for (final i in ingredients) i.toJson()],
         'steps': [for (final s in steps) s.toJson()],
         'active': true,
@@ -242,3 +248,27 @@ class Dish {
 /// Color(0xFFFF7A59) -> "#FF7A59"
 String _hex(Color c) =>
     '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+/// "📷 {name} · {source}" under the recipe photo, opening [url].
+class ImageCredit {
+  const ImageCredit({required this.name, required this.source, this.url});
+
+  final String name;
+  final String source;
+  final String? url;
+
+  static ImageCredit? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final name = (j['name'] as String?)?.trim() ?? '';
+    if (name.isEmpty) return null;
+    final url = j['url'] as String?;
+    return ImageCredit(
+      name: name,
+      source: (j['source'] as String?)?.trim().isNotEmpty == true ? j['source'] as String : 'Pexels',
+      // Only https links to the photo's page are opened.
+      url: url != null && url.startsWith('https://') ? url : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'name': name, 'source': source, 'url': url};
+}

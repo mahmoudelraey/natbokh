@@ -219,3 +219,15 @@ export interface AiProviderRequest {
   extraBody: Record<string, string>;
   sortOrder?: number;
 }
+
+/** A rating from the app (GET /api/v1/admin/ratings). */
+export interface AdminRating {
+  id: number;
+  dishId: string;
+  dishName: string;
+  stars: number;
+  comment: string | null;
+  /** The account's name; null when not logged in. */
+  name: string | null;
+  createdAt: string;
+}

@@ -15,6 +15,7 @@ import {
   AiProviderRequest,
   SettingsUpdate,
   SettingsView,
+  AdminRating,
 } from './models';
 
 /**
@@ -131,5 +132,15 @@ export class AdminApi {
 
   deleteProvider(id: string): Observable<SettingsView> {
     return this.http.delete<SettingsView>(`${this.base}/settings/providers/${encodeURIComponent(id)}`);
+  }
+
+  // ---- Ratings and comments from the app ----
+
+  ratings(commentsOnly: boolean): Observable<AdminRating[]> {
+    return this.http.get<AdminRating[]>(`${this.base}/ratings?comments=${commentsOnly}`);
+  }
+
+  deleteRating(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/ratings/${id}`);
   }
 }

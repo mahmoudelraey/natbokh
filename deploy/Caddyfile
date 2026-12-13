@@ -1,5 +1,6 @@
 # One address for everything:
 #   /api/*  -> Spring Boot backend (the phone apps and the admin call this)
+#   /d/*    -> Spring Boot: shared dish pages (and /.well-known/assetlinks.json)
 #   /*      -> Angular admin app
 #
 # SITE_ADDRESS (deploy/.env):
@@ -20,6 +21,14 @@
 	encode zstd gzip
 
 	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	# Shared dish links (/d/{id}) and the file that lets them open the Android app.
+	handle /d/* {
+		reverse_proxy api:8080
+	}
+	handle /.well-known/assetlinks.json {
 		reverse_proxy api:8080
 	}
 

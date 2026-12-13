@@ -95,3 +95,18 @@ String dayLabel(DateTime day, DateTime now) {
   if (d == DateTime(today.year, today.month, today.day - 1)) return 'امبارح';
   return _weekdays[d.weekday]!;
 }
+
+/// Days in a row with at least one cook, up to today. A day not cooked yet today
+/// doesn't break it: the count then ends yesterday. 0 when the last cook was earlier.
+/// The server keeps about two weeks, so longer streaks show as that.
+int cookingStreak(List<CookedItem> items, DateTime now) {
+  final days = {for (final i in items) _day(i.cookedAt.toLocal())};
+  var d = _day(now);
+  if (!days.contains(d)) d = DateTime(d.year, d.month, d.day - 1);
+  var streak = 0;
+  while (days.contains(d)) {
+    streak++;
+    d = DateTime(d.year, d.month, d.day - 1);
+  }
+  return streak;
+}

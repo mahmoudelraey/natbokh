@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme.dart';
@@ -15,11 +16,35 @@ import '../../state/favorites_state.dart';
 import '../../state/history_state.dart';
 import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
+import '../../state/plan_state.dart';
+import '../plan/plan_screen.dart' show showAddToPlanSheet;
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/ad_banner_slot.dart';
 import '../../widgets/dish_image.dart';
 import '../../widgets/common.dart';
+
+/// Stars and comments from people who cooked it.
+final dishRatingsProvider = FutureProvider.autoDispose.family<DishRatings, String>(
+    (ref, id) => ref.read(apiClientProvider).fetchRatings(id));
+
+/// A shared dish that isn't on this phone yet, from the server.
+final sharedDishProvider = FutureProvider.autoDispose.family<Dish?, String>(
+    (ref, id) => ref.read(apiClientProvider).fetchSharedDish(id));
+
+/// Opens the share sheet with the dish's name, time and link (WhatsApp shows the link as a card).
+Future<void> shareDish(BuildContext context, Dish dish) async {
+  final text = '🍲 ${dish.name}\n'
+      '⏱️ ${arNum(dish.minutes)} دقيقة · ${arNum(dish.ingredients.length)} مكونات\n'
+      'الوصفة كاملة بالخطوات على تطبيق نطبخ إيه النهارده؟\n'
+      '${ApiClient.shareLink(dish.id)}';
+  final box = context.findRenderObject() as RenderBox?;
+  await SharePlus.instance.share(ShareParams(
+    text: text,
+    subject: dish.name,
+    sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+  ));
+}
 
 class RecipeScreen extends ConsumerStatefulWidget {
   const RecipeScreen({super.key, required this.dishId});
@@ -56,12 +81,45 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
     final p = context.palette;
     final catalog = ref.watch(catalogProvider);
     ref.watch(aiProvider); // AI dishes live there, not in the catalog
-    final dish = findDish(ref, widget.dishId);
+    final dish = findDish(ref, widget.dishId) ?? ref.watch(sharedDishProvider(widget.dishId)).value;
     if (dish == null) {
-      return const Scaffold(body: Center(child: Text('الوصفة مش موجودة')));
+      // Not on this phone (a shared link): ask the server.
+      final remote = ref.watch(sharedDishProvider(widget.dishId));
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'رجوع',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+          ),
+        ),
+        body: Center(
+          child: remote.isLoading
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(remote.hasError ? 'مش قادرين نوصل للسيرفر، اتأكد من النت' : 'الوصفة مش موجودة',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 17, color: p.muted)),
+                      if (remote.hasError) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () => ref.invalidate(sharedDishProvider(widget.dishId)),
+                          child: const Text('جرّب تاني'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+        ),
+      );
     }
 
     final favorite = ref.watch(favoritesProvider).any((d) => d.id == dish.id);
+    final inPlan = ref.watch(planProvider).timesPlanned(dish.id) > 0;
     final kitchen = ref.watch(kitchenProvider);
     final match = matchDish(dish, kitchen.selected, catalog.staples);
     final servings = _servings ?? dish.baseServings;
@@ -84,7 +142,28 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
             child: GlassCircleButton(
               icon: Icons.chevron_left_rounded,
               tooltip: 'رجوع',
-              onTap: () => context.pop(),
+              // Opened from a shared link: nothing to go back to, so go home.
+              onTap: () => context.canPop() ? context.pop() : context.go('/'),
+            ),
+          ),
+          PositionedDirectional(
+            top: top + 14,
+            end: 132,
+            child: GlassCircleButton(
+              icon: inPlan ? Icons.event_available_rounded : Icons.calendar_month_rounded,
+              tooltip: 'أضف لخطة الأسبوع',
+              onTap: () => showAddToPlanSheet(context, dish),
+            ),
+          ),
+          PositionedDirectional(
+            top: top + 14,
+            end: 76,
+            child: Builder(
+              builder: (context) => GlassCircleButton(
+                icon: Icons.share_rounded,
+                tooltip: 'شارك الوصفة',
+                onTap: () => shareDish(context, dish),
+              ),
             ),
           ),
           PositionedDirectional(
@@ -181,6 +260,7 @@ class _RecipeScreenState extends ConsumerState<RecipeScreen> {
                               const SizedBox(height: 12),
                               _CheckBasicsNote(names: match.assumed),
                             ],
+                            _RatingsSection(dishId: dish.id),
                           ],
                         ),
                       ),
@@ -308,15 +388,13 @@ class _AddToMenuButton extends ConsumerWidget {
             customBorder: const CircleBorder(),
             onTap: () {
               ref.read(menuProvider.notifier).toggle(dish);
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(
-                  content: Text(inMenu ? 'اتشالت من منيو النهارده' : 'اتضافت لمنيو النهارده'),
-                  duration: const Duration(seconds: 2),
-                  action: inMenu
-                      ? null
-                      : SnackBarAction(label: 'المنيو', onPressed: () => context.push('/menu')),
-                ));
+              showMessage(
+                context,
+                inMenu ? 'اتشالت من منيو النهارده' : 'اتضافت لمنيو النهارده',
+                actionLabel: inMenu ? null : 'المنيو',
+                onAction: () => context.push('/menu'),
+                duration: const Duration(seconds: 3),
+              );
             },
             child: Container(
               width: 60,
@@ -473,7 +551,39 @@ class _TitleRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 16, color: AppColors.onPhotoMuted)),
         ],
+        if (dish.imageCredit case final credit?) _PhotoCredit(credit: credit),
       ],
+    );
+  }
+}
+
+/// The photographer of a Pexels photo (their licence asks for a credit and a link).
+class _PhotoCredit extends StatelessWidget {
+  const _PhotoCredit({required this.credit});
+
+  final ImageCredit credit;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = credit.url;
+    return Semantics(
+      link: url != null,
+      label: 'صورة ${credit.name} من ${credit.source}',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: url == null ? null : () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            '📷 ${credit.name} · ${credit.source}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(fontSize: 12, color: AppColors.onPhotoMuted),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -702,6 +812,74 @@ class _CheckBasicsNote extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "التقييمات": average stars and the newest comments. Nothing while there are none
+/// (or offline), so the page never waits for it.
+class _RatingsSection extends ConsumerWidget {
+  const _RatingsSection({required this.dishId});
+
+  final String dishId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final ratings = ref.watch(dishRatingsProvider(dishId)).value;
+    if (ratings == null || ratings.count == 0) return const SizedBox.shrink();
+    final average = ratings.average.toStringAsFixed(1).replaceAll('.0', '');
+    return Padding(
+      padding: const EdgeInsets.only(top: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('التقييمات',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: p.text)),
+              const Spacer(),
+              const Icon(Icons.star_rounded, color: AppColors.amber, size: 22),
+              const SizedBox(width: 4),
+              Text(arNum(average),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: p.text)),
+              const SizedBox(width: 6),
+              Text('(${arNum(ratings.count)} تقييم)', style: TextStyle(fontSize: 14, color: p.muted)),
+            ],
+          ),
+          for (final r in ratings.reviews) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: p.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(r.name ?? 'حد طبخها',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
+                      ),
+                      for (var i = 1; i <= 5; i++)
+                        Icon(i <= r.stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                            size: 16, color: i <= r.stars ? AppColors.amber : p.faint),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(r.comment, style: TextStyle(fontSize: 14, height: 1.5, color: p.muted)),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -6,9 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/router.dart';
 import 'app/theme.dart';
 import 'services/ads.dart';
+import 'services/meal_reminders.dart';
+import 'services/timer_notifications.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // A tapped reminder opens its screen (the plan when dishes are planned).
+  TimerNotifications.onOpen = (route) => route == '/' ? appRouter.go('/') : appRouter.push(route);
   runApp(const ProviderScope(child: NatbokhApp()));
   // Ads start in the background (consent message first, where required).
   Ads.init();
@@ -19,6 +23,8 @@ class NatbokhApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Daily meal reminders follow the settings and the weekly plan.
+    ref.watch(reminderSyncProvider);
     return MaterialApp.router(
       title: 'نطبخ إيه النهارده؟',
       debugShowCheckedModeBanner: false,

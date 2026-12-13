@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme.dart';
 import '../../services/api_client.dart';
+import '../../services/app_review.dart';
+import '../../services/google_auth.dart';
+import '../account/login_screen.dart' show GoogleButton;
 import '../../state/menu_state.dart';
+import '../../state/plan_state.dart';
+import '../../services/meal_reminders.dart';
+import '../../services/timer_notifications.dart';
+import '../../models/dish.dart';
 import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
@@ -67,6 +75,7 @@ class MoreScreen extends ConsumerWidget {
     final p = context.palette;
     final session = ref.watch(sessionProvider);
     final menuCount = ref.watch(menuProvider).dishes.length;
+    final planCount = ref.watch(planProvider).entries.length;
     final dark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -86,6 +95,10 @@ class MoreScreen extends ConsumerWidget {
               session: session,
               onLogin: () => context.push('/login'),
             ),
+            if (session != null && session.needsGoogle) ...[
+              const SizedBox(height: 12),
+              const _LinkGoogleCard(),
+            ],
             const SizedBox(height: 22),
             const _GroupTitle('المطبخ'),
             _Group(children: [
@@ -96,11 +109,20 @@ class MoreScreen extends ConsumerWidget {
                 onTap: () => context.push('/menu'),
               ),
               _Item(
+                icon: Icons.calendar_month_rounded,
+                title: 'خطة الأسبوع',
+                trailing: planCount == 0 ? null : _CountBadge(planCount),
+                onTap: () => context.push('/plan'),
+              ),
+              _Item(
                 icon: Icons.local_fire_department_rounded,
                 title: 'الأكتر طبخاً النهارده',
                 onTap: () => context.push('/trending'),
               ),
             ]),
+            const SizedBox(height: 22),
+            const _GroupTitle('تذكير الأكل'),
+            const _RemindersGroup(),
             const SizedBox(height: 22),
             const _GroupTitle('الشكل'),
             _Group(children: [
@@ -122,16 +144,17 @@ class MoreScreen extends ConsumerWidget {
               _Item(
                 icon: Icons.share_rounded,
                 title: 'شارك التطبيق مع صحابك',
-                onTap: () => _open(
-                  context,
-                  Uri.parse('https://wa.me/?text=${Uri.encodeComponent('مش عارف تطبخ إيه النهارده؟ جرّب تطبيق نطبخ إيه 👨‍🍳\n$_storeUrl')}'),
-                  'مش قادرين نفتح واتساب',
-                ),
+                onTap: () => SharePlus.instance.share(ShareParams(
+                  text: 'مش عارف تطبخ إيه النهارده؟ جرّب تطبيق نطبخ إيه 👨‍🍳\n$_storeUrl',
+                )),
               ),
               _Item(
                 icon: Icons.star_outline_rounded,
                 title: 'قيّم التطبيق',
-                onTap: () => _open(context, Uri.parse(_storeUrl), 'مش قادرين نفتح المتجر'),
+                onTap: () async {
+                  if (await AppReview.openStore()) return;
+                  if (context.mounted) _open(context, Uri.parse(_storeUrl), 'مش قادرين نفتح المتجر');
+                },
               ),
               _Item(
                 icon: Icons.privacy_tip_outlined,
@@ -185,9 +208,17 @@ class _AccountCard extends StatelessWidget {
           Container(
             width: 52,
             height: 52,
+            clipBehavior: Clip.antiAlias,
             decoration: const BoxDecoration(color: AppColors.lime, shape: BoxShape.circle),
-            child: Icon(s == null ? Icons.person_outline_rounded : Icons.person_rounded,
-                color: AppColors.ink, size: 28),
+            child: s?.photoUrl != null
+                ? Image.network(
+                    s!.photoUrl!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) =>
+                        const Icon(Icons.person_rounded, color: AppColors.ink, size: 28),
+                  )
+                : Icon(s == null ? Icons.person_outline_rounded : Icons.person_rounded,
+                    color: AppColors.ink, size: 28),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -201,7 +232,7 @@ class _AccountCard extends StatelessWidget {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text),
                 ),
                 Text(
-                  s == null ? 'سجّل برقم موبايلك عشان نحفظ وصفاتك' : s.displayPhone,
+                  s == null ? 'ادخل بحساب جوجل عشان نحفظ وصفاتك' : s.contact,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, color: p.muted),
@@ -217,6 +248,59 @@ class _AccountCard extends StatelessWidget {
               ),
               child: const Text('سجّل'),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Old mobile-number account: one tap moves it (and its history) to Google.
+class _LinkGoogleCard extends ConsumerStatefulWidget {
+  const _LinkGoogleCard();
+
+  @override
+  ConsumerState<_LinkGoogleCard> createState() => _LinkGoogleCardState();
+}
+
+class _LinkGoogleCardState extends ConsumerState<_LinkGoogleCard> {
+  bool _busy = false;
+
+  Future<void> _link() async {
+    setState(() => _busy = true);
+    try {
+      final ok = await ref.read(sessionProvider.notifier).loginWithGoogle();
+      if (ok && mounted) showSoon(context, 'تمام، حسابك بقى على جوجل ووصفاتك زي ما هي');
+    } catch (e) {
+      if (mounted) showSoon(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: p.accent2.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('اربط حسابك بجوجل',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: p.text)),
+          const SizedBox(height: 4),
+          Text('الدخول برقم الموبايل اتقفل. اربط حسابك بجوجل مرة واحدة عشان وصفاتك تفضل معاك.',
+              style: TextStyle(fontSize: 14, height: 1.5, color: p.muted)),
+          const SizedBox(height: 12),
+          GoogleButton(
+            busy: _busy,
+            label: 'اربط بحساب جوجل',
+            onTap: GoogleAuth.supported ? _link : null,
+          ),
         ],
       ),
     );
@@ -326,4 +410,62 @@ class _CountBadge extends StatelessWidget {
           Icon(Icons.chevron_left_rounded, color: context.palette.subtle),
         ],
       );
+}
+
+/// On/off and the lunch and dinner times of the daily reminder.
+class _RemindersGroup extends ConsumerWidget {
+  const _RemindersGroup();
+
+  Future<void> _pick(BuildContext context, WidgetRef ref, Meal meal, TimeOfDay current) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: current,
+      helpText: meal == Meal.dinner ? 'وقت تذكير العشا' : 'وقت تذكير الغدا',
+    );
+    if (picked != null) await ref.read(remindersProvider.notifier).setTime(meal, picked);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final r = ref.watch(remindersProvider);
+    void toggle() {
+      if (!TimerNotifications.supported && !r.enabled) {
+        showSoon(context, 'التذكير بيشتغل على الموبايل بس');
+      }
+      ref.read(remindersProvider.notifier).setEnabled(!r.enabled);
+    }
+
+    Widget time(Meal meal, TimeOfDay t) => _Item(
+          icon: meal.icon,
+          title: meal == Meal.dinner ? 'العشا' : 'الغدا',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(reminderTimeLabel(t),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.limeText)),
+              Icon(Icons.chevron_left_rounded, color: p.subtle),
+            ],
+          ),
+          onTap: () => _pick(context, ref, meal, t),
+        );
+
+    return _Group(children: [
+      _Item(
+        icon: r.enabled ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+        title: 'فكّرني كل يوم',
+        trailing: Switch(
+          value: r.enabled,
+          activeThumbColor: AppColors.ink,
+          activeTrackColor: AppColors.lime,
+          onChanged: (_) => toggle(),
+        ),
+        onTap: toggle,
+      ),
+      if (r.enabled) ...[
+        time(Meal.lunch, r.lunch),
+        time(Meal.dinner, r.dinner),
+      ],
+    ]);
+  }
 }

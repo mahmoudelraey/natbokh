@@ -9,6 +9,7 @@ import '../../state/session_state.dart';
 import '../../utils/arabic.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
+import '../../services/meal_reminders.dart';
 
 /// Entries the user just swiped away (until the list reloads from the server).
 class _Hidden extends Notifier<Set<int>> {
@@ -90,10 +91,19 @@ class _HistoryList extends ConsumerWidget {
     final hidden = ref.watch(_hiddenProvider);
     final weeks = groupHistory([for (final i in items) if (!hidden.contains(i.id)) i], now);
 
+    final shown = [for (final i in items) if (!hidden.contains(i.id)) i];
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 24),
       children: [
+        _StatsCard(
+          thisWeek: weeks.first.count,
+          lastWeek: weeks.length > 1 ? weeks[1].count : 0,
+          streak: cookingStreak(shown, now),
+          cookedToday: shown.any((i) => isSameDay(i.cookedAt.toLocal(), now)),
+        ),
+        const _ReminderOffer(),
+        const SizedBox(height: 6),
         for (final week in weeks) ...[
           Padding(
             padding: const EdgeInsets.only(top: 10, bottom: 10),
@@ -292,10 +302,153 @@ class _LoggedOut extends StatelessWidget {
       children: [
         Icon(Icons.lock_outline_rounded, size: 48, color: p.subtle),
         const SizedBox(height: 12),
-        Text('سجّل برقم موبايلك عشان تشوف أكلاتك', style: TextStyle(fontSize: 16, color: p.muted)),
+        Text('ادخل بحساب جوجل عشان تشوف أكلاتك', style: TextStyle(fontSize: 16, color: p.muted)),
         const SizedBox(height: 18),
         PrimaryCta(label: 'سجّل دخول', icon: Icons.login_rounded, onTap: onLogin),
       ],
+    );
+  }
+}
+
+bool isSameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// "طبخت ٥ مرات الأسبوع ده" and the days-in-a-row streak, at the top of وصفاتي.
+class _StatsCard extends StatelessWidget {
+  const _StatsCard({
+    required this.thisWeek,
+    required this.lastWeek,
+    required this.streak,
+    required this.cookedToday,
+  });
+
+  final int thisWeek;
+  final int lastWeek;
+  final int streak;
+  final bool cookedToday;
+
+  static String _times(int n) => n == 1 ? 'مرة' : n == 2 ? 'مرتين' : '${arNum(n)} مرات';
+  static String _days(int n) => n == 1 ? 'يوم' : n == 2 ? 'يومين' : '${arNum(n)} أيام';
+
+  String get _note {
+    if (thisWeek == 0 && lastWeek == 0) return 'اطبخ أول أكلة وابدأ العدّ 👨‍🍳';
+    if (streak >= 2 && !cookedToday) return 'اطبخ النهارده عشان متقطعش السلسلة 🔥';
+    if (thisWeek > lastWeek && lastWeek > 0) {
+      return 'أكتر من الأسبوع اللي فات بـ${_times(thisWeek - lastWeek)} 👏';
+    }
+    if (thisWeek == 0) return 'الأسبوع اللي فات طبخت ${_times(lastWeek)}، يلا نكمّل';
+    return 'كمّل كده، بالهنا والشفا 😋';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget stat(String value, String label, IconData icon, Color color) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+            decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              children: [
+                Icon(icon, color: color, size: 26),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
+                      Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: p.muted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+    return Semantics(
+      container: true,
+      label: 'طبخت ${_times(thisWeek)} الأسبوع ده، و${_days(streak)} ورا بعض',
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: p.border),
+          boxShadow: p.shadow,
+        ),
+        child: ExcludeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(thisWeek == 0 ? 'لسه مطبختش الأسبوع ده' : 'طبخت ${_times(thisWeek)} الأسبوع ده',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
+              const SizedBox(height: 2),
+              Text(_note, style: TextStyle(fontSize: 14, color: p.muted)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  stat(arNum(thisWeek), 'الأسبوع ده', Icons.restaurant_rounded, p.accent2),
+                  const SizedBox(width: 10),
+                  stat(streak == 0 ? '٠' : _days(streak), 'ورا بعض', Icons.local_fire_department_rounded,
+                      streak == 0 ? p.faint : AppColors.amber),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "فكّرني كل يوم": offered once under the count, until turned on or closed.
+class _ReminderOffer extends ConsumerWidget {
+  const _ReminderOffer();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = ref.watch(remindersProvider);
+    if (!r.loaded || r.enabled || r.offerDismissed) return const SizedBox.shrink();
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+        decoration: BoxDecoration(
+          color: p.limeTint,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.notifications_active_outlined, color: p.limeText),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'نفكّرك كل يوم الساعة ${reminderTimeLabel(r.lunch)} و${reminderTimeLabel(r.dinner)}؟',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.limeText),
+              ),
+            ),
+            TextButton(
+              onPressed: () async {
+                await ref.read(remindersProvider.notifier).setEnabled(true);
+                if (context.mounted) showSoon(context, 'تمام، هنفكّرك 🔔 تقدر تغيّر المواعيد من المزيد');
+              },
+              child: const Text('فكّرني'),
+            ),
+            IconButton(
+              tooltip: 'لأ شكرًا',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close_rounded, size: 20, color: p.limeText),
+              onPressed: () => ref.read(remindersProvider.notifier).dismissOffer(),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

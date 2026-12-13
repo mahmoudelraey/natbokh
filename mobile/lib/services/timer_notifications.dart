@@ -17,6 +17,17 @@ class TimerNotifications {
 
   static bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
+  /// Shared with the daily meal reminders (one plugin, initialized once).
+  static FlutterLocalNotificationsPlugin get plugin => _plugin;
+
+  /// Called with a notification's route (its payload) when it is tapped.
+  static void Function(String route)? onOpen;
+
+  /// The route of the notification that launched the app, read once by the splash.
+  static String? launchRoute;
+
+  static Future<bool> ready() => _init();
+
   static Future<bool> _init() async {
     if (!supported) return false;
     if (_ready) return true;
@@ -32,8 +43,17 @@ class TimerNotifications {
             requestSoundPermission: false,
           ),
         ),
+        onDidReceiveNotificationResponse: (response) {
+          final route = response.payload;
+          if (route != null && route.startsWith('/')) onOpen?.call(route);
+        },
       );
       _ready = true;
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      final route = launch?.notificationResponse?.payload;
+      if ((launch?.didNotificationLaunchApp ?? false) && route != null && route.startsWith('/')) {
+        launchRoute = route;
+      }
     } catch (_) {
       _ready = false;
     }

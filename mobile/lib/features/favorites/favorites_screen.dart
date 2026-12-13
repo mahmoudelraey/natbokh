@@ -112,15 +112,13 @@ class _FavoriteTile extends ConsumerWidget {
                 icon: Icon(Icons.favorite_rounded, color: p.coralText),
                 onPressed: () {
                   ref.read(favoritesProvider.notifier).remove(dish.id);
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(
-                      content: Text('اتشالت "${dish.name}" من المفضلة'),
-                      action: SnackBarAction(
-                        label: 'رجّعها',
-                        onPressed: () => ref.read(favoritesProvider.notifier).toggle(dish),
-                      ),
-                    ));
+                  showMessage(
+                    context,
+                    'اتشالت "${dish.name}" من المفضلة',
+                    actionLabel: 'رجّعها',
+                    onAction: () => ref.read(favoritesProvider.notifier).toggle(dish),
+                    duration: const Duration(seconds: 5),
+                  );
                 },
               ),
             ],

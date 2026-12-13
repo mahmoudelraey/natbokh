@@ -24,6 +24,9 @@ dependencies:
   google_mobile_ads: any
   flutter_local_notifications: ^22.0.0
   timezone: ^0.11.2
+  google_sign_in: ^7.2.0
+  share_plus: ^13.3.1
+  in_app_review: ^2.0.12
 
 dev_dependencies:
   flutter_test:

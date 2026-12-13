@@ -823,6 +823,18 @@ class _SearchBox extends StatelessWidget {
     final matches = query.isEmpty
         ? const <String>[]
         : catalog.chips.where((i) => arMatches(i, query) || viaSynonym.contains(i)).toList();
+    // Dishes by name too ("كشري", "مكرونة"), names starting with the words first.
+    final dishes = query.isEmpty
+        ? const <Dish>[]
+        : (catalog.dishes.where((d) => arMatches(d.name, query)).toList()
+              ..sort((a, b) {
+                final q = normalizeAr(query);
+                final sa = normalizeAr(a.name).startsWith(q) ? 0 : 1;
+                final sb = normalizeAr(b.name).startsWith(q) ? 0 : 1;
+                return sa != sb ? sa - sb : a.name.length - b.name.length;
+              }))
+            .take(6)
+            .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -832,7 +844,7 @@ class _SearchBox extends StatelessWidget {
           onChanged: onQuery,
           style: TextStyle(fontSize: 15, color: p.text),
           decoration: InputDecoration(
-            hintText: 'دوّر على مكون…',
+            hintText: 'دوّر على مكون أو أكلة…',
             prefixIcon: Icon(Icons.search_rounded, color: p.muted, size: 22),
             suffixIcon: query.isEmpty
                 ? null
@@ -852,9 +864,9 @@ class _SearchBox extends StatelessWidget {
         ),
         if (query.isNotEmpty) ...[
           const SizedBox(height: 12),
-          if (matches.isEmpty)
-            const SectionLabel('مفيش مكون بالاسم ده')
-          else
+          if (matches.isEmpty && dishes.isEmpty)
+            const SectionLabel('مفيش مكون ولا أكلة بالاسم ده')
+          else if (matches.isNotEmpty)
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -869,8 +881,64 @@ class _SearchBox extends StatelessWidget {
                   ),
               ],
             ),
+          if (dishes.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const SectionLabel('أكلات بالاسم ده'),
+            const SizedBox(height: 8),
+            for (final d in dishes) _DishResult(dish: d),
+          ],
         ],
       ],
+    );
+  }
+}
+
+/// A dish found by name in the search box: opens its recipe.
+class _DishResult extends StatelessWidget {
+  const _DishResult({required this.dish});
+
+  final Dish dish;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => context.push('/recipe/${dish.id}'),
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                DishThumb(dish: dish, size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(dish.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text)),
+                      Text('${arNum(dish.minutes)} دقيقة · ${arNum(dish.ingredients.length)} مكونات',
+                          style: TextStyle(fontSize: 13, color: p.muted)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_left_rounded, color: p.faint),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
