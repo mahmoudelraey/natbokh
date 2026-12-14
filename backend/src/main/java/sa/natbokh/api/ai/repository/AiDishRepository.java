@@ -57,6 +57,12 @@ public interface AiDishRepository {
     /** Searched, nothing suitable: don't search again. */
     void markNoPhoto(String id);
 
+    /** A dish with no photo yet (searched or not), to check against our photo library. */
+    record LibraryTodo(String id, String name, String nameEn) {}
+
+    /** Every kept dish with no photo, searched or not (a few thousand rows at most). */
+    List<LibraryTodo> withoutPhoto();
+
     /** A dish saved before English names were asked for (id and Arabic name). */
     record NameTodo(String id, String name) {
     }

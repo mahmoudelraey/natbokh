@@ -84,7 +84,7 @@ public final class AiRecipe {
                 "servings", Map.of("type", "integer"),
                 "ingredients", Map.of("type", "array", "items", ingredient),
                 "steps", Map.of("type", "array", "items", step)));
-        // The dish's usual English name, used to find a photo of it (Pexels search is English).
+        // The dish's usual English name, used to find a photo of it (photo search is English).
         properties.put("english", Map.of("type", "string",
                 "description", "Common English name of the dish, e.g. Koshari, Stuffed grape leaves"));
         List<String> required = new java.util.ArrayList<>(

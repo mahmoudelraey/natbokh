@@ -27,6 +27,7 @@ import sa.natbokh.api.catalog.model.Dish;
 import sa.natbokh.api.catalog.model.Meal;
 import sa.natbokh.api.catalog.model.Mood;
 import sa.natbokh.api.catalog.service.CatalogService;
+import sa.natbokh.api.photos.service.DishPhotoLibrary;
 import sa.natbokh.api.common.exception.NotFoundException;
 import sa.natbokh.api.settings.model.AppSettings;
 import sa.natbokh.api.settings.model.SettingsChangedEvent;
@@ -94,6 +95,7 @@ public class AiSuggestionService {
 
     private final CatalogService catalog;
     private final AiDishRepository store;
+    private final DishPhotoLibrary library;
     private final ObjectMapper json;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<String, AiJob> jobs = new ConcurrentHashMap<>();
@@ -107,18 +109,20 @@ public class AiSuggestionService {
 
     @Autowired
     public AiSuggestionService(SettingsService settings, CatalogService catalog, ObjectMapper json,
-                               AiDishRepository store) {
+                               AiDishRepository store, DishPhotoLibrary library) {
         this.catalog = catalog;
         this.store = store;
         this.json = json;
+        this.library = library;
         apply(settings.current());
     }
 
     AiSuggestionService(List<ProviderSlot> slots, CatalogService catalog, ObjectMapper json, AiDishRepository store,
-                        int count, long cacheMinutes, Cuisine cuisine) {
+                        DishPhotoLibrary library, int count, long cacheMinutes, Cuisine cuisine) {
         this.catalog = catalog;
         this.store = store;
         this.json = json;
+        this.library = library;
         this.slots = List.copyOf(slots);
         setGeneral(count, cacheMinutes, cuisine);
     }
@@ -315,11 +319,16 @@ public class AiSuggestionService {
         // No ingredients picked ("اقترح عليّا على طول"): popular dishes for the meal and mood.
         boolean open = isOpen(have, ctx.mapper().staples());
 
-        // 1) Dishes saved from earlier AI answers that fit (skipped for "اقتراحات تانية").
-        // Full meals are always new (saved dishes don't know which meal they belonged to).
+        // 1) Our own recipes, then dishes saved from earlier AI answers, that fit (skipped for
+        // "اقتراحات تانية"). Full meals are always new (saved dishes don't know which meal they
+        // belonged to). When enough fit, the AI isn't asked at all.
         List<AiJob.Item> saved = fresh || combo ? List.of()
-                : open ? savedForOpen(request.meal(), request.mood())
-                : savedMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(), request.mood());
+                : open ? ownFirst(catalogForOpen(request.meal(), request.mood()),
+                        savedForOpen(request.meal(), request.mood()))
+                : ownFirst(catalogMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(),
+                                request.mood()),
+                        savedMatches(have, ctx.mapper().staples(), ctx.mapper().spices(), request.meal(),
+                                request.mood()));
         saved = saved.stream()
                 .filter(i -> !excluded.contains(AiJob.normalize(i.suggestion().dish().name())))
                 .toList();
@@ -328,7 +337,7 @@ public class AiSuggestionService {
             job.addSaved(saved);
             jobs.put(job.id(), job);
             remember(job, quota.remaining(), false);
-            log.info("AI request [{}] answered from {} saved dishes, no AI call", key, saved.size());
+            log.info("AI request [{}] answered from {} of our / saved dishes, no AI call", key, saved.size());
             return job;
         }
 
@@ -637,7 +646,9 @@ public class AiSuggestionService {
     private List<SuggestionDto> persist(AiProvider p, List<SuggestionDto> mapped, Set<String> have,
                                         Set<String> staples) {
         List<SuggestionDto> out = new ArrayList<>();
-        for (SuggestionDto s : mapped) {
+        for (SuggestionDto raw : mapped) {
+            // Our own photo of this dish, when the library has one.
+            SuggestionDto s = new SuggestionDto(library.withPhoto(raw.dish()), raw.missing(), raw.percent());
             try {
                 AiDishRepository.StoredDish stored = store.save(p.id(), cuisine.name(), s.dish());
                 if (!stored.status().reusable()) {
@@ -703,6 +714,67 @@ public class AiSuggestionService {
                         d.status() == AiDishStatus.TRUSTED ? TRUSTED_LABEL : SAVED_LABEL,
                         rematch(d.dish(), Set.of(), Set.of())))
                 .toList();
+    }
+
+    /** Our recipes first, then saved AI dishes with other names, at most {@code count}. */
+    private List<AiJob.Item> ownFirst(List<AiJob.Item> ours, List<AiJob.Item> saved) {
+        Set<String> names = new java.util.HashSet<>();
+        List<AiJob.Item> out = new ArrayList<>();
+        for (List<AiJob.Item> list : List.of(ours, saved)) {
+            for (AiJob.Item i : list) {
+                if (out.size() < count && names.add(AiJob.normalize(i.suggestion().dish().name()))) {
+                    out.add(i);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Our own recipes that fit what the user has, by the same rules as saved AI dishes.
+     * Shown as "مجرَّبة" (they're our tested recipes).
+     */
+    private List<AiJob.Item> catalogMatches(Set<String> have, Set<String> staples, Set<String> spices,
+                                            Meal meal, Mood mood) {
+        List<DishDto> own = ownDishes();
+        Map<String, DishDto> byId = new LinkedHashMap<>();
+        own.forEach(d -> byId.put(d.id(), d));
+        List<SuggestionRanker.Candidate> candidates = own.stream()
+                .map(d -> new SuggestionRanker.Candidate(d.id(),
+                        d.ingredients().stream().map(DishIngredientDto::name).toList(),
+                        d.moods() == null ? Set.of() : d.moods(),
+                        d.meals() == null ? Set.of() : d.meals(),
+                        d.minutes()))
+                .toList();
+        return SuggestionRanker.rank(candidates, have, staples, spices, mood, meal, MAX_MISSING_SAVED,
+                        MIN_MAIN_SAVED).stream()
+                .limit(count)
+                .map(r -> new AiJob.Item(SAVED_ID, TRUSTED_LABEL,
+                        new SuggestionDto(byId.get(r.id()), r.missing(), r.percent())))
+                .toList();
+    }
+
+    /** No ingredients picked: our recipes for the meal and mood, in a different order each time. */
+    private List<AiJob.Item> catalogForOpen(Meal meal, Mood mood) {
+        List<DishDto> own = new ArrayList<>(ownDishes().stream()
+                .filter(d -> meal == null || d.meals() == null || d.meals().isEmpty() || d.meals().contains(meal))
+                .filter(d -> fitsMood(d, mood))
+                .toList());
+        java.util.Collections.shuffle(own);
+        own.sort(Comparator.comparing((DishDto d) -> !(mood != null && d.moods() != null && d.moods().contains(mood))));
+        return own.stream()
+                .limit(count)
+                .map(d -> new AiJob.Item(SAVED_ID, TRUSTED_LABEL, rematch(d, Set.of(), Set.of())))
+                .toList();
+    }
+
+    private List<DishDto> ownDishes() {
+        try {
+            return catalog.ownDishes();
+        } catch (RuntimeException e) {
+            log.warn("Could not read our dishes: {}", e.toString());
+            return List.of();
+        }
     }
 
     /** Saved dishes that fit what the user has (same rules as the normal suggestions). */

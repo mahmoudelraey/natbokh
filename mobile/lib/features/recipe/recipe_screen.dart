@@ -557,7 +557,7 @@ class _TitleRow extends StatelessWidget {
   }
 }
 
-/// The photographer of a Pexels photo (their licence asks for a credit and a link).
+/// Who took a photo from Pixabay (credit with a link to the photo page).
 class _PhotoCredit extends StatelessWidget {
   const _PhotoCredit({required this.credit});
 

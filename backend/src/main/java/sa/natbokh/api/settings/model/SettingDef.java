@@ -76,9 +76,9 @@ public enum SettingDef {
             0, 0, ""),
 
     // ---- صور أكلات الذكاء الاصطناعي ----
-    PEXELS_KEY("photos.pexels-key", Group.PHOTOS, Type.SECRET,
-            "مفتاح Pexels API",
-            "مجاني من pexels.com/api. بندوّر بيه على صورة لكل أكلة جديدة من الذكاء الاصطناعي. فاضي = من غير صور",
+    PIXABAY_KEY("photos.pixabay-key", Group.PHOTOS, Type.SECRET,
+            "مفتاح Pixabay API",
+            "مجاني: اعمل حساب على pixabay.com وهتلاقي المفتاح في pixabay.com/api/docs. بندوّر بيه على صورة لكل أكلة من الذكاء الاصطناعي. فاضي = من غير صور",
             0, 0, null),
 
     // ---- الويب ----

@@ -68,7 +68,7 @@ public class ImageStorage {
         }
     }
 
-    /** Saves a downloaded JPEG, PNG or WebP (e.g. a Pexels photo) and returns its address. */
+    /** Saves a downloaded JPEG, PNG or WebP (e.g. a Pixabay photo) and returns its address. */
     public String save(String kind, byte[] image) {
         if (kind == null || !KIND.matcher(kind).matches()) {
             throw new IllegalArgumentException("Unknown image kind " + kind);

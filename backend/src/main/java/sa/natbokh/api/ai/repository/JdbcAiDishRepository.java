@@ -36,8 +36,8 @@ public class JdbcAiDishRepository implements AiDishRepository {
                 : dish.meals().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
         // On a duplicate name: count it and return the dish we already have.
         return jdbc.queryForObject("""
-                        insert into ai_dish (id, name, name_key, provider, meals, cuisine, payload)
-                        values (?, ?, ?, ?, ?, ?, cast(? as jsonb))
+                        insert into ai_dish (id, name, name_key, provider, meals, cuisine, payload, photo_status)
+                        values (?, ?, ?, ?, ?, ?, cast(? as jsonb), ?)
                         on conflict (name_key) do update
                             set times_suggested = ai_dish.times_suggested + 1,
                                 payload = case
@@ -50,7 +50,8 @@ public class JdbcAiDishRepository implements AiDishRepository {
                         """,
                 storedMapper(),
                 dish.id(), truncate(dish.name(), 160), truncate(AiJob.normalize(dish.name()), 160),
-                provider, meals, cuisine, write(dish));
+                provider, meals, cuisine, write(dish),
+                dish.cardImage() == null && dish.heroImage() == null ? "PENDING" : "FOUND");
     }
 
     @Override
@@ -182,6 +183,15 @@ public class JdbcAiDishRepository implements AiDishRepository {
                        updated_at = now()
                  where id = ?
                 """, image, image, writeJson(credit), id);
+    }
+
+    @Override
+    public List<LibraryTodo> withoutPhoto() {
+        return jdbc.query("""
+                select id, name, payload->>'nameEn' from ai_dish
+                 where photo_status <> 'FOUND' and status <> 'REJECTED'
+                   and payload->>'cardImage' is null and payload->>'heroImage' is null
+                """, (rs, i) -> new LibraryTodo(rs.getString(1), rs.getString(2), rs.getString(3)));
     }
 
     @Override

@@ -302,7 +302,7 @@ public class SettingsService {
                 providers,
                 SettingDef.splitList(v.get(SettingDef.AUTH_GOOGLE_CLIENT_IDS.key)),
                 SettingDef.splitList(v.get(SettingDef.SHARE_ANDROID_SHA256.key)),
-                blankToNull(v.get(SettingDef.PEXELS_KEY.key)));
+                blankToNull(v.get(SettingDef.PIXABAY_KEY.key)));
     }
 
     // ---------------------------------------------------------------- admin

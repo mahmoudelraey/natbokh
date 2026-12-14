@@ -189,7 +189,7 @@ class Dish {
   /// Wide photo for the recipe header.
   final String? heroImage;
 
-  /// Who took the photo when it isn't ours (AI dishes: a Pexels photographer).
+  /// Who took the photo when it isn't ours (AI dishes: a Pixabay photographer).
   final ImageCredit? imageCredit;
 
   factory Dish.fromJson(Map<String, dynamic> j) => Dish(
@@ -264,7 +264,7 @@ class ImageCredit {
     final url = j['url'] as String?;
     return ImageCredit(
       name: name,
-      source: (j['source'] as String?)?.trim().isNotEmpty == true ? j['source'] as String : 'Pexels',
+      source: (j['source'] as String?)?.trim().isNotEmpty == true ? j['source'] as String : 'Pixabay',
       // Only https links to the photo's page are opened.
       url: url != null && url.startsWith('https://') ? url : null,
     );

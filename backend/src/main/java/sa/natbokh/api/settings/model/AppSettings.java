@@ -25,7 +25,7 @@ public record AppSettings(
         List<AiProperties.Provider> providers,
         List<String> googleClientIds,
         List<String> androidCertSha256,
-        String pexelsKey) {
+        String pixabayKey) {
 
     public AppSettings {
         corsOrigins = List.copyOf(corsOrigins);

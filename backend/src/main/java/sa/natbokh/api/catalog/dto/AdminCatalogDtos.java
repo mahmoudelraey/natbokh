@@ -52,7 +52,7 @@ public final class AdminCatalogDtos {
     }
 
     /** An uploaded photo (/api/v1/images/…) or a picture bundled in the app (assets/…); empty = none. */
-    public static final String IMAGE = "^$|^/api/v1/images/[A-Za-z0-9._-]+$|^assets/[A-Za-z0-9._/-]+$";
+    public static final String IMAGE = "^$|^/api/v1/images/(library/)?[A-Za-z0-9._-]+$|^assets/[A-Za-z0-9._/-]+$";
 
     /** {@code image} null or empty removes the category's picture. */
     public record CategoryImageRequest(
@@ -79,8 +79,9 @@ public final class AdminCatalogDtos {
             @Size(max = 20) List<@NotBlank String> uses) {
     }
 
+    /** {@code id}: leave it out for a new dish, the server makes one (it never changes). */
     public record DishRequest(
-            @NotBlank @Size(max = 60) @Pattern(regexp = SLUG,
+            @Size(max = 60) @Pattern(regexp = SLUG,
                     message = "lowercase English letters, digits and dashes, e.g. chicken-kabsa") String id,
             @NotBlank @Size(max = 120) String name,
             @Size(max = 160) String subtitle,

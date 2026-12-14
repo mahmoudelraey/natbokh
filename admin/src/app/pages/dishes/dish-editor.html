@@ -21,20 +21,11 @@
     <section class="panel">
       <h2 class="panel-title">البيانات الأساسية</h2>
       <div class="grid2">
-        <mat-form-field appearance="outline">
+        <mat-form-field appearance="outline" class="span2">
           <mat-label>اسم الأكلة</mat-label>
           <input matInput formControlName="name" placeholder="كبسة دجاج" />
           @if (form.controls.name.hasError('required')) {
             <mat-error>الاسم مطلوب</mat-error>
-          }
-        </mat-form-field>
-
-        <mat-form-field appearance="outline">
-          <mat-label>الكود (بالإنجليزي)</mat-label>
-          <input matInput formControlName="id" dir="ltr" placeholder="chicken-kabsa" />
-          <mat-hint>حروف إنجليزي صغيرة وأرقام وشرطة. مش بيتغير بعد الحفظ.</mat-hint>
-          @if (form.controls.id.hasError('pattern')) {
-            <mat-error>مثال صحيح: chicken-kabsa</mat-error>
           }
         </mat-form-field>
 
@@ -227,18 +218,12 @@
     </section>
 
     <section class="panel">
-      <h2 class="panel-title">الصور</h2>
+      <h2 class="panel-title">الصورة</h2>
       <app-image-picker
-        formControlName="cardImage"
+        formControlName="image"
         kind="dish"
-        label="صورة الكارت"
-        hint="الطبق من فوق، ويفضّل PNG بخلفية شفافة. بتظهر في الاقتراحات والقوايم."
-      />
-      <app-image-picker
-        formControlName="heroImage"
-        kind="dish"
-        label="صورة الوصفة"
-        hint="صورة عريضة لأعلى صفحة الوصفة."
+        label="صورة الأكلة"
+        hint="صورة عريضة للطبق من فوق. بتظهر في الاقتراحات والقوايم وأعلى صفحة الوصفة."
         [wide]="true"
       />
       <p class="muted small">

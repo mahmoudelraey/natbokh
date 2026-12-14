@@ -59,7 +59,9 @@ export interface Dish {
 }
 
 /** Body of POST/PUT /api/v1/admin/dishes */
-export type DishRequest = Omit<Dish, 'subtitle' | 'cardImage' | 'heroImage'> & {
+export type DishRequest = Omit<Dish, 'id' | 'subtitle' | 'cardImage' | 'heroImage'> & {
+  /** Left out for a new dish: the server makes the code. */
+  id?: string;
   subtitle: string;
   cardImage: string;
   heroImage: string;

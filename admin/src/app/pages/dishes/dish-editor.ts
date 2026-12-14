@@ -37,7 +37,6 @@ import {
   UNITS,
 } from '../../core/models';
 
-const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
 const nonEmpty = (c: AbstractControl): ValidationErrors | null =>
@@ -82,7 +81,6 @@ export class DishEditorPage implements OnInit {
   protected readonly ingredients = signal<AdminIngredient[]>([]);
 
   protected readonly form = this.fb.group({
-    id: ['', [Validators.required, Validators.pattern(SLUG), Validators.maxLength(60)]],
     name: ['', [Validators.required, Validators.maxLength(120)]],
     subtitle: ['', Validators.maxLength(160)],
     minutes: [30, [Validators.required, Validators.min(1), Validators.max(1440)]],
@@ -93,8 +91,8 @@ export class DishEditorPage implements OnInit {
     cardColor: ['#FF7A59', [Validators.required, Validators.pattern(HEX)]],
     baseColor: ['#F4D9A6', [Validators.required, Validators.pattern(HEX)]],
     toppingColor: ['#B5652B', [Validators.required, Validators.pattern(HEX)]],
-    cardImage: [''],
-    heroImage: [''],
+    // One photo for the card and the recipe page (the API still has both fields).
+    image: [''],
     active: [true],
     lines: this.fb.array<FormGroup>([], Validators.minLength(1)),
     steps: this.fb.array<FormGroup>([], Validators.minLength(1)),
@@ -200,7 +198,6 @@ export class DishEditorPage implements OnInit {
 
   private fill(d: Dish): void {
     this.form.patchValue({
-      id: d.id,
       name: d.name,
       subtitle: d.subtitle ?? '',
       minutes: d.minutes,
@@ -211,11 +208,10 @@ export class DishEditorPage implements OnInit {
       cardColor: d.cardColor,
       baseColor: d.baseColor,
       toppingColor: d.toppingColor,
-      cardImage: d.cardImage ?? '',
-      heroImage: d.heroImage ?? '',
+      // Older dishes may have two photos: the wide one is kept.
+      image: d.heroImage ?? d.cardImage ?? '',
       active: d.active,
     });
-    this.form.controls.id.disable(); // the id (slug) never changes
     this.lines.clear();
     d.ingredients.forEach((l) => this.addLine(l.name, l.qty, l.unit));
     this.steps.clear();
@@ -230,7 +226,8 @@ export class DishEditorPage implements OnInit {
     }
     const v = this.form.getRawValue();
     const body: DishRequest = {
-      id: v.id.trim(),
+      // A new dish gets its code from the server; an existing one keeps its own.
+      ...(this.isNew() ? {} : { id: this.id()! }),
       name: v.name.trim(),
       subtitle: v.subtitle.trim(),
       minutes: Number(v.minutes),
@@ -241,8 +238,8 @@ export class DishEditorPage implements OnInit {
       cardColor: v.cardColor.toUpperCase(),
       baseColor: v.baseColor.toUpperCase(),
       toppingColor: v.toppingColor.toUpperCase(),
-      cardImage: v.cardImage.trim(),
-      heroImage: v.heroImage.trim(),
+      cardImage: v.image.trim(),
+      heroImage: v.image.trim(),
       active: v.active,
       ingredients: (this.lines.getRawValue() as { name: string; qty: number; unit: string }[]).map(
         (l) => ({ name: l.name, qty: Number(l.qty), unit: l.unit.trim() }),

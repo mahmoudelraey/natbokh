@@ -63,7 +63,7 @@ public final class CatalogDtos {
     }
 
     /**
-     * Who took a photo that isn't ours (AI dishes: Pexels). The app shows it on the recipe page:
+     * Who took a photo that isn't ours (AI dishes: Pixabay). The app shows it on the recipe page:
      * "📷 {name} · {source}", opening {@code url}.
      */
     public record ImageCredit(String name, String url, String source) {

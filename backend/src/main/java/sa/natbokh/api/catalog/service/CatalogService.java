@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import sa.natbokh.api.ai.model.AiDishStatus;
+import sa.natbokh.api.ai.model.AiJob;
 import sa.natbokh.api.ai.repository.AiDishRepository;
 import sa.natbokh.api.catalog.dto.CatalogDtos.CategoryDto;
 import sa.natbokh.api.catalog.dto.CatalogDtos.CookStepDto;
@@ -19,6 +20,7 @@ import sa.natbokh.api.catalog.repository.DishRepository;
 import sa.natbokh.api.catalog.repository.IngredientRepository;
 import sa.natbokh.api.common.exception.NotFoundException;
 import sa.natbokh.api.images.repository.CategoryImageRepository;
+import sa.natbokh.api.photos.service.DishPhotoLibrary;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -36,9 +38,11 @@ public class CatalogService {
     private final IngredientRepository ingredients;
     private final AiDishRepository aiDishes;
     private final CategoryImageRepository categoryImages;
+    private final DishPhotoLibrary library;
 
     public CatalogService(DishRepository dishes, IngredientRepository ingredients, AiDishRepository aiDishes,
-                          CategoryImageRepository categoryImages) {
+                          CategoryImageRepository categoryImages, DishPhotoLibrary library) {
+        this.library = library;
         this.dishes = dishes;
         this.ingredients = ingredients;
         this.aiDishes = aiDishes;
@@ -65,18 +69,32 @@ public class CatalogService {
                 .collect(Collectors.toSet());
     }
 
-    /** Our own dishes, plus AI dishes that users (or the admin) made TRUSTED. */
+    /**
+     * Our own dishes, plus AI dishes that users (or the admin) made TRUSTED. A dish with no
+     * uploaded photo shows the library photo of the same dish, if there is one.
+     */
     public List<DishDto> listDishes() {
-        List<DishDto> out = new ArrayList<>(dishes.findByActiveTrueOrderByName().stream()
-                .map(CatalogService::toDto)
-                .toList());
-        out.addAll(trustedAiDishes());
+        List<DishDto> out = new ArrayList<>(ownDishes());
+        // An AI dish with the same name as one of ours (e.g. an old AI "ملوخية") isn't shown twice.
+        Set<String> ours = out.stream().map(d -> AiJob.normalize(d.name())).collect(Collectors.toSet());
+        trustedAiDishes().stream()
+                .filter(d -> !ours.contains(AiJob.normalize(d.name())))
+                .forEach(out::add);
         return out;
+    }
+
+    /** Only our own (catalog) dishes, without AI dishes. */
+    public List<DishDto> ownDishes() {
+        return dishes.findByActiveTrueOrderByName().stream()
+                .map(CatalogService::toDto)
+                .map(library::withPhoto)
+                .toList();
     }
 
     public DishDto getDish(String id) {
         return dishes.findByIdAndActiveTrue(id)
                 .map(CatalogService::toDto)
+                .map(library::withPhoto)
                 .or(() -> aiDishes.find(id)
                         .filter(d -> d.status() == sa.natbokh.api.ai.model.AiDishStatus.TRUSTED)
                         .map(AiDishRepository.StoredDish::dish))

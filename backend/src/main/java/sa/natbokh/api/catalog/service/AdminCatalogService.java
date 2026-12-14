@@ -45,6 +45,8 @@ public class AdminCatalogService {
     private final ImageStorage images;
     private final CategoryImageRepository categoryImages;
 
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
+
     @PersistenceContext
     private EntityManager em;
 
@@ -190,10 +192,11 @@ public class AdminCatalogService {
     }
 
     public DishDto createDish(DishRequest req) {
-        if (dishes.existsById(req.id())) {
-            throw new ConflictException("فيه أكلة بالكود \"" + req.id() + "\" بالفعل");
+        String id = req.id() == null || req.id().isBlank() ? newDishId() : req.id();
+        if (dishes.existsById(id)) {
+            throw new ConflictException("فيه أكلة بالكود \"" + id + "\" بالفعل");
         }
-        Dish dish = new Dish(req.id());
+        Dish dish = new Dish(id);
         applyFields(dish, req);
         addLines(dish, req);
         // persist (not save/merge): the id is set by us, so Spring Data would
@@ -204,7 +207,7 @@ public class AdminCatalogService {
     }
 
     public DishDto updateDish(String id, DishRequest req) {
-        if (!id.equals(req.id())) {
+        if (req.id() != null && !req.id().isBlank() && !id.equals(req.id())) {
             throw new BadRequestException("كود الأكلة مينفعش يتغير بعد إنشائها");
         }
         Dish dish = findDish(id);
@@ -220,6 +223,21 @@ public class AdminCatalogService {
         addLines(dish, req);
         em.flush(); // new lines are inserted via cascade
         return CatalogService.toDto(dish);
+    }
+
+    /** A new dish's code: "dish-" and 8 random letters/digits (the admin never types it). */
+    private String newDishId() {
+        String chars = "abcdefghijkmnpqrstuvwxyz23456789";
+        for (int attempt = 0; attempt < 20; attempt++) {
+            StringBuilder id = new StringBuilder("dish-");
+            for (int i = 0; i < 8; i++) {
+                id.append(chars.charAt(random.nextInt(chars.length())));
+            }
+            if (!dishes.existsById(id.toString())) {
+                return id.toString();
+            }
+        }
+        throw new IllegalStateException("Could not find a free dish code");
     }
 
     public DishDto setActive(String id, boolean active) {
