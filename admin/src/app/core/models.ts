@@ -1,12 +1,14 @@
 /** Shapes returned by natbokh backend (/api/v1/...). */
 
-export type Meal = 'BREAKFAST' | 'LUNCH' | 'DINNER';
+export type Meal = 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'APPETIZER' | 'DESSERT';
 export type Mood = 'FAST' | 'LIGHT' | 'FAMILY' | 'HEALTHY';
 
 export const MEALS: { value: Meal; label: string; icon: string }[] = [
   { value: 'BREAKFAST', label: 'فطار', icon: 'wb_twilight' },
   { value: 'LUNCH', label: 'غدا', icon: 'wb_sunny' },
   { value: 'DINNER', label: 'عشا', icon: 'nightlight' },
+  { value: 'APPETIZER', label: 'مقبلات', icon: 'tapas' },
+  { value: 'DESSERT', label: 'حلو', icon: 'cake' },
 ];
 
 export const MOODS: { value: Mood; label: string; icon: string }[] = [
@@ -16,7 +18,13 @@ export const MOODS: { value: Mood; label: string; icon: string }[] = [
   { value: 'HEALTHY', label: 'صحي', icon: 'monitor_heart' },
 ];
 
-export const MEAL_LABEL: Record<Meal, string> = { BREAKFAST: 'فطار', LUNCH: 'غدا', DINNER: 'عشا' };
+export const MEAL_LABEL: Record<Meal, string> = {
+  BREAKFAST: 'فطار',
+  LUNCH: 'غدا',
+  DINNER: 'عشا',
+  APPETIZER: 'مقبلات',
+  DESSERT: 'حلو',
+};
 export const MOOD_LABEL: Record<Mood, string> = {
   FAST: 'سريع',
   LIGHT: 'خفيف',

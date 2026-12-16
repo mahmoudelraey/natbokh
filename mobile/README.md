@@ -87,7 +87,7 @@ stored with `shared_preferences`). Dishes enough people cooked and liked become
 
 ## Theme
 
-- Light and dark mode: tap the sun/moon button in the home header.
+- Dark by default; tap the sun/moon button in the home header for light. The choice is remembered.
 - All theme colors live in `Palette` (`lib/app/theme.dart`), read with `context.palette`.
 - Dish photos: `cardImage` (top-down, transparent PNG) and `heroImage` (wide) on each `Dish`.
   Dishes without photos fall back to the drawn plate.
@@ -99,7 +99,7 @@ stored with `shared_preferences`). Dishes enough people cooked and liked become
 - Picking ingredients, search, moods
 - Ranking: dishes missing ≤ 2 ingredients, chosen mood first, then fewest missing, then fastest
 - Voice mode with a mock recognizer + a real Arabic text parser (synonyms like دجاج → فراخ)
-- Swipe right = cook it, left = skip, undo
+- Swipe right = next dish, left = previous, tap the card = pick it
 - Recipe quantities scale with servings; missing items highlighted; WhatsApp share
 - Cook mode with progress bar and a working timer
 

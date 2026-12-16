@@ -19,7 +19,10 @@ import { forkJoin } from 'rxjs';
 import { AdminAiDish, AiDishStatus, Dish, MEAL_LABEL, MOOD_LABEL } from '../../core/models';
 import { AiDishDialog } from '../ai-dishes/ai-dish-dialog';
 import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
-import { matchesQuery } from '../../shared/search';
+import { DishFilters } from '../../shared/dish-filters';
+import { DishListState } from '../../shared/dish-list-state';
+import { DishPager } from '../../shared/dish-pager';
+import { DishViewDialog } from './dish-view-dialog';
 
 /**
  * A row of the table: one of our own dishes, or an AI dish that was approved
@@ -45,6 +48,8 @@ interface Row {
     MatSlideToggleModule,
     MatTooltipModule,
     MatProgressBarModule,
+    DishFilters,
+    DishPager,
   ],
   template: `
     <div class="page-header">
@@ -63,20 +68,22 @@ interface Row {
         <input
           matInput
           placeholder="دوّر بالاسم أو مكون"
-          [ngModel]="query()"
-          (ngModelChange)="query.set($event)"
+          [ngModel]="state.query()"
+          (ngModelChange)="state.setQuery($event)"
           aria-label="دوّر في الأكلات"
         />
       </mat-form-field>
       <a matButton="filled" routerLink="/dishes/new"><mat-icon>add</mat-icon> أكلة جديدة</a>
     </div>
 
+    <app-dish-filters [state]="state" />
+
     @if (loading()) {
       <mat-progress-bar mode="indeterminate" />
     }
 
     <div class="table-wrap">
-      <table mat-table [dataSource]="filtered()">
+      <table mat-table [dataSource]="paged()">
         <ng-container matColumnDef="name">
           <th mat-header-cell *matHeaderCellDef>الأكلة</th>
           <td mat-cell *matCellDef="let r">
@@ -93,7 +100,7 @@ interface Row {
                 <span class="swatch" [style.background]="r.dish.cardColor"></span>
                 <span>
                   <strong>{{ r.dish.name }}</strong>
-                  <span class="muted small">{{ r.dish.subtitle }} · {{ r.dish.id }}</span>
+                  <span class="muted small">{{ r.dish.subtitle }}</span>
                 </span>
               </a>
             }
@@ -140,11 +147,10 @@ interface Row {
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let r" class="actions">
-            @if (r.ai) {
-              <button matIconButton (click)="openAi(r)" matTooltip="عرض الوصفة" aria-label="عرض الوصفة">
-                <mat-icon>visibility</mat-icon>
-              </button>
-            } @else {
+            <button matIconButton (click)="view(r)" matTooltip="عرض" [attr.aria-label]="'عرض ' + r.dish.name">
+              <mat-icon>visibility</mat-icon>
+            </button>
+            @if (!r.ai) {
               <a matIconButton [routerLink]="['/dishes', r.dish.id]" matTooltip="تعديل" aria-label="تعديل">
                 <mat-icon>edit</mat-icon>
               </a>
@@ -159,11 +165,12 @@ interface Row {
         <tr mat-row *matRowDef="let row; columns: columns" [class.hidden-row]="!row.active"></tr>
         <tr class="mat-row" *matNoDataRow>
           <td class="mat-cell empty" [attr.colspan]="columns.length">
-            {{ loading() ? 'بنحمّل…' : query().trim() ? 'مفيش أكلات بالاسم ده' : 'مفيش أكلات لسه' }}
+            {{ loading() ? 'بنحمّل…' : state.hasFilters() ? 'مفيش أكلات بالبحث أو الفلاتر دي' : 'مفيش أكلات لسه' }}
           </td>
         </tr>
       </table>
     </div>
+    <app-dish-pager [state]="state" [total]="filtered().length" />
   `,
   styles: `
     .search { width: 240px; }
@@ -192,15 +199,11 @@ export class DishListPage {
 
   protected readonly rows = signal<Row[]>([]);
   protected readonly loading = signal(true);
-  protected readonly query = signal('');
+  protected readonly state = inject(DishListState);
   protected readonly activeCount = computed(() => this.rows().filter((r) => r.active).length);
   protected readonly aiCount = computed(() => this.rows().filter((r) => r.ai).length);
-  protected readonly filtered = computed(() => {
-    const q = this.query();
-    return this.rows().filter((r) =>
-      matchesQuery(q, r.dish.name, r.dish.subtitle, r.dish.id, ...r.dish.ingredients.map((i) => i.name)),
-    );
-  });
+  protected readonly filtered = computed(() => this.rows().filter((r) => this.state.matches(r.dish)));
+  protected readonly paged = computed(() => this.state.slice(this.filtered()));
 
   constructor() {
     this.load();
@@ -257,6 +260,12 @@ export class DishListPage {
       },
       error: failed,
     });
+  }
+
+  /** The dish in a read-only window (AI dishes open their own review window). */
+  view(row: Row): void {
+    if (row.ai) this.openAi(row);
+    else this.dialog.open(DishViewDialog, { data: row.dish, width: '620px' });
   }
 
   /** Full recipe of an approved AI dish; the dialog can also change its status. */

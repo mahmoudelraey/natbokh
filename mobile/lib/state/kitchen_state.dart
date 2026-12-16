@@ -40,8 +40,8 @@ class KitchenNotifier extends Notifier<KitchenState> {
         selected: const <String>{},
         mode: InputMode.pick,
         mood: Mood.fast,
-        // Breakfast is selected when the app opens; the user can switch.
-        meal: Meal.breakfast,
+        // Lunch is selected when the app opens; the user can switch.
+        meal: Meal.lunch,
       );
 
   void toggle(String ingredient) {

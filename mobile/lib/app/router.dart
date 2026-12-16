@@ -4,6 +4,7 @@ import '../features/account/history_screen.dart';
 import '../features/account/login_screen.dart';
 import '../features/ai/ai_screen.dart';
 import '../features/cook/cook_screen.dart';
+import '../features/dishes/dishes_screen.dart';
 import '../features/favorites/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/menu/menu_screen.dart';
@@ -63,6 +64,11 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/login',
       builder: (context, state) => LoginScreen(next: state.uri.queryParameters['next']),
+    ),
+    // "كل الأكلات": browse every dish and pick.
+    GoRoute(
+      path: '/dishes',
+      builder: (context, state) => const DishesScreen(),
     ),
     // "الأكتر طبخاً النهارده" → المزيد.
     GoRoute(

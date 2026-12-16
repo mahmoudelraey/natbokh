@@ -7,12 +7,13 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
 import { AdminAiDish, AiDishStatus } from '../../core/models';
+import { DishRecipe } from '../../shared/dish-recipe';
 import { ImagePicker } from '../../shared/image-picker';
 
 /** Full recipe of an AI dish, to review it before approving. Returns the chosen status. */
 @Component({
   selector: 'app-ai-dish-dialog',
-  imports: [MatDialogModule, MatButtonModule, FormsModule, ImagePicker],
+  imports: [MatDialogModule, MatButtonModule, FormsModule, ImagePicker, DishRecipe],
   template: `
     <h2 mat-dialog-title>{{ d.dish.name }}</h2>
     <mat-dialog-content>
@@ -31,24 +32,7 @@ import { ImagePicker } from '../../shared/image-picker';
         (ngModelChange)="saveImage($event)"
       />
 
-      <h3>المكونات</h3>
-      <ul>
-        @for (i of d.dish.ingredients; track i.name) {
-          <li>{{ i.name }} — {{ i.qty }} {{ i.unit }}</li>
-        }
-      </ul>
-
-      <h3>الخطوات</h3>
-      <ol>
-        @for (s of d.dish.steps; track $index) {
-          <li>
-            {{ s.text }}
-            @if (s.seconds > 0) {
-              <span class="muted">({{ minutes(s.seconds) }} د)</span>
-            }
-          </li>
-        }
-      </ol>
+      <app-dish-recipe [dish]="d.dish" />
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button matButton mat-dialog-close>اقفل</button>
@@ -62,7 +46,6 @@ import { ImagePicker } from '../../shared/image-picker';
   `,
   styles: `
     h3 { margin: 18px 0 6px; font-size: 16px; }
-    li { margin-bottom: 4px; line-height: 1.6; }
   `,
 })
 export class AiDishDialog {
@@ -83,9 +66,5 @@ export class AiDishDialog {
       },
       error: (e: unknown) => this.snack.open(errorMessage(e), 'تمام', { duration: 5000 }),
     });
-  }
-
-  protected minutes(seconds: number): number {
-    return Math.round(seconds / 60);
   }
 }

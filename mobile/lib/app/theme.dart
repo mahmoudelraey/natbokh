@@ -299,23 +299,21 @@ ThemeData buildAppTheme(Brightness brightness) {
   );
 }
 
-/// Follows the phone's light/dark setting until the user picks one with the
-/// theme button; that choice is remembered.
+/// Dark until the user picks light with the theme button; that choice is remembered.
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   static const _key = 'theme_mode';
 
   @override
   ThemeMode build() {
     Future.microtask(_load);
-    return ThemeMode.system;
+    return ThemeMode.dark;
   }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     state = switch (prefs.getString(_key)) {
       'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+      _ => ThemeMode.dark,
     };
   }
 

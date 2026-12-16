@@ -238,11 +238,12 @@ class AiNotifier extends Notifier<AiState> {
 
   /// Adds new dishes from a "اقتراحات أكتر" answer (skips any already shown).
   void _appendMore(AiJobSnapshot snap) {
-    final seen = {for (final r in state.results) normalizeAr(r.match.dish.name)};
+    // Full meals: the same dish (e.g. rice) may be in two menus.
+    final seen = {for (final r in state.results) (r.meal, normalizeAr(r.match.dish.name))};
     final added = <AiResult>[];
     for (final item in snap.results) {
-      final name = normalizeAr(item.suggestion.dish.name);
-      if (seen.add(name)) added.add(_resultOf(item));
+      final result = _resultOf(item);
+      if (seen.add((result.meal, normalizeAr(result.match.dish.name)))) added.add(result);
     }
     state = state.copyWith(
       results: added.isEmpty ? null : [...state.results, ...added],

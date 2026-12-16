@@ -17,6 +17,7 @@ import { errorMessage } from '../../core/errors';
 import { AdminRating } from '../../core/models';
 import { ConfirmData, ConfirmDialog } from '../../shared/confirm-dialog';
 import { matchesQuery } from '../../shared/search';
+import { RatingViewDialog } from './rating-view-dialog';
 
 /**
  * Stars and comments people left after cooking (the newest 300).
@@ -89,7 +90,10 @@ import { matchesQuery } from '../../shared/search';
         </ng-container>
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef></th>
-          <td mat-cell *matCellDef="let r">
+          <td mat-cell *matCellDef="let r" class="actions">
+            <button matIconButton (click)="view(r)" matTooltip="عرض" [attr.aria-label]="'عرض ' + 'تقييم ' + r.dishName">
+              <mat-icon>visibility</mat-icon>
+            </button>
             <button matIconButton matTooltip="امسح التقييم" aria-label="امسح التقييم" (click)="remove(r)">
               <mat-icon>delete_outline</mat-icon>
             </button>
@@ -105,6 +109,7 @@ import { matchesQuery } from '../../shared/search';
     .stars .off { opacity: 0.25; }
     .comment { white-space: pre-line; max-width: 480px; }
     .muted { opacity: 0.7; font-size: 13px; }
+    .actions { white-space: nowrap; text-align: end; }
     .empty { opacity: 0.7; padding: 24px 0; }
   `,
 })
@@ -144,6 +149,10 @@ export class RatingListPage {
         this.snack.open(errorMessage(e), 'تمام', { duration: 5000 });
       },
     });
+  }
+
+  protected view(row: AdminRating): void {
+    this.dialog.open(RatingViewDialog, { data: row, width: '520px' });
   }
 
   protected remove(row: AdminRating): void {

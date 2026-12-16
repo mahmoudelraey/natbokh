@@ -293,6 +293,12 @@ class _ErrorView extends StatelessWidget {
               side: BorderSide(color: p.borderStrong),
             ),
           ),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: () => context.push('/dishes'),
+            icon: const Icon(Icons.menu_book_rounded),
+            label: const Text('اختار من كل الأكلات'),
+          ),
         ],
       ),
     );

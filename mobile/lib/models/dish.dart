@@ -4,7 +4,7 @@ enum InputMode { pick, voice, photo }
 
 enum Mood { fast, light, family, healthy }
 
-enum Meal { breakfast, lunch, dinner }
+enum Meal { breakfast, lunch, dinner, appetizer, dessert }
 
 extension MoodLabel on Mood {
   String get label => switch (this) {
@@ -23,16 +23,23 @@ extension MoodLabel on Mood {
 }
 
 extension MealLabel on Meal {
+  /// Breakfast, lunch or dinner: a full menu can be suggested for it.
+  bool get isMainMeal => this != Meal.appetizer && this != Meal.dessert;
+
   String get label => switch (this) {
         Meal.breakfast => 'فطار',
         Meal.lunch => 'غدا',
         Meal.dinner => 'عشا',
+        Meal.appetizer => 'مقبلات',
+        Meal.dessert => 'حلو',
       };
 
   IconData get icon => switch (this) {
         Meal.breakfast => Icons.wb_twilight_rounded,
         Meal.lunch => Icons.wb_sunny_outlined,
         Meal.dinner => Icons.nightlight_outlined,
+        Meal.appetizer => Icons.tapas_outlined,
+        Meal.dessert => Icons.cake_outlined,
       };
 
   /// Home title, e.g. "نتعشى إيه النهارده؟"
@@ -40,6 +47,8 @@ extension MealLabel on Meal {
         Meal.breakfast => 'نفطر إيه النهارده؟',
         Meal.lunch => 'نتغدى إيه النهارده؟',
         Meal.dinner => 'نتعشى إيه النهارده؟',
+        Meal.appetizer => 'نفتح نفسنا بإيه النهارده؟',
+        Meal.dessert => 'نحلّي بإيه النهارده؟',
       };
 
   /// Swipe screen title, e.g. "اختار عشاك"
@@ -47,6 +56,8 @@ extension MealLabel on Meal {
         Meal.breakfast => 'اختار فطارك',
         Meal.lunch => 'اختار غداك',
         Meal.dinner => 'اختار عشاك',
+        Meal.appetizer => 'اختار المقبلات',
+        Meal.dessert => 'اختار الحلو',
       };
 
   /// Sensible default from the time of day.

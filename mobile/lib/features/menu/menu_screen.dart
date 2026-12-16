@@ -131,7 +131,7 @@ class MenuScreen extends ConsumerWidget {
                           Icon(Icons.restaurant_menu_rounded, size: 52, color: p.subtle),
                           const SizedBox(height: 14),
                           Text(
-                            'المنيو فاضي. افتح أي وصفة واضغط "أضف لمنيو النهارده"، '
+                            'المنيو فاضي. اختار من كل الأكلات، '
                             'أو اطلب من الذكاء الاصطناعي "منيو كامل".',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 15, height: 1.6, color: p.muted),
@@ -140,7 +140,19 @@ class MenuScreen extends ConsumerWidget {
                           PrimaryCta(
                             label: 'اقترح عليّا منيو كامل',
                             icon: Icons.auto_awesome,
-                            onTap: () => context.pushReplacement('/ai?combo=1'),
+                            onTap: () {
+                              // A full menu is a meal, not appetizers or sweets.
+                              if (!ref.read(kitchenProvider).meal.isMainMeal) {
+                                ref.read(kitchenProvider.notifier).setMeal(Meal.lunch);
+                              }
+                              context.pushReplacement('/ai?combo=1');
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                          TextButton.icon(
+                            onPressed: () => context.push('/dishes'),
+                            icon: const Icon(Icons.menu_book_rounded),
+                            label: const Text('اختار من كل الأكلات'),
                           ),
                         ],
                       ),
@@ -148,7 +160,12 @@ class MenuScreen extends ConsumerWidget {
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
                       children: [
-                        section('الأكلات'),
+                        section('الأكلات',
+                            trailing: TextButton.icon(
+                              onPressed: () => context.push('/dishes'),
+                              icon: const Icon(Icons.add_rounded, size: 20),
+                              label: const Text('زوّد أكلة'),
+                            )),
                         for (var i = 0; i < menu.dishes.length; i++) ...[
                           _MenuDishTile(
                             index: i,

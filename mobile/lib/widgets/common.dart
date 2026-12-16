@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
+import '../models/dish.dart';
 import 'app_image.dart';
 
 /// Header icon button (close, back, filters, undo…): a rounded square,
@@ -460,4 +461,61 @@ void showMessage(
           ? null
           : SnackBarAction(label: actionLabel, onPressed: onAction),
     ));
+}
+
+/// All kinds of meals in one row, icon over label so five fit on a small phone.
+class MealPicker extends StatelessWidget {
+  const MealPicker({super.key, required this.selected, required this.onChanged});
+
+  final Meal selected;
+  final ValueChanged<Meal> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(
+      children: [
+        for (final m in Meal.values) ...[
+          if (m != Meal.values.first) const SizedBox(width: 6),
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: m == selected,
+              child: GestureDetector(
+                onTap: () => onChanged(m),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 64,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: m == selected ? p.accent : p.surface2,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(m.icon, size: 20, color: m == selected ? AppColors.ink : p.muted),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          m.label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: m == selected ? AppColors.ink : p.text,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }

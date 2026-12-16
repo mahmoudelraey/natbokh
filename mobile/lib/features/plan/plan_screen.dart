@@ -483,22 +483,7 @@ class _PickDishSheetState extends ConsumerState<_PickDishSheet> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: p.text)),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                for (final m in Meal.values) ...[
-                  if (m != Meal.values.first) const SizedBox(width: 8),
-                  Expanded(
-                    child: SelectPill(
-                      label: m.label,
-                      icon: m.icon,
-                      compact: true,
-                      selected: _meal == m,
-                      onTap: () => setState(() => _meal = m),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            MealPicker(selected: _meal, onChanged: (m) => setState(() => _meal = m)),
             const SizedBox(height: 12),
             TextField(
               onChanged: (v) => setState(() => _query = v),
@@ -603,22 +588,7 @@ class _AddToPlanSheetState extends ConsumerState<_AddToPlanSheet> {
             const SizedBox(height: 14),
             Text('الوجبة', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.muted)),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final m in Meal.values) ...[
-                  if (m != Meal.values.first) const SizedBox(width: 8),
-                  Expanded(
-                    child: SelectPill(
-                      label: m.label,
-                      icon: m.icon,
-                      compact: true,
-                      selected: _meal == m,
-                      onTap: () => setState(() => _meal = m),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            MealPicker(selected: _meal, onChanged: (m) => setState(() => _meal = m)),
             const SizedBox(height: 18),
             FilledButton(
               onPressed: added

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../data/catalog.dart';
 import '../../data/categories.dart';
+import '../../data/meal_ingredients.dart';
 import '../../models/dish.dart';
 import '../../services/api_client.dart';
 import '../../services/ingredient_recognizer.dart';
@@ -81,13 +82,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _CategorySheet(category: category),
+      builder: (_) => _CategorySheet(category: category, meal: ref.read(kitchenProvider).meal),
     );
   }
+
+  /// Appetizers and sweets: show the six general groups too ("مكونات تانية").
+  bool _allGroups = false;
 
   @override
   Widget build(BuildContext context) {
     final kitchen = ref.watch(kitchenProvider);
+    final special = MealIngredients.of(kitchen.meal);
     final notifier = ref.read(kitchenProvider.notifier);
     final suggestions = ref.watch(suggestionsProvider);
     final catalog = ref.watch(catalogProvider);
@@ -106,6 +111,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     const SizedBox(height: 16),
                     _HeroBanner(meal: kitchen.meal),
                     const SizedBox(height: 16),
+                    _AllDishesCard(dishes: catalog.dishes),
+                    const SizedBox(height: 16),
                     // نوع الوجبة
                     AppCard(
                       child: Column(
@@ -113,23 +120,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         children: [
                           const SectionHeader(icon: Icons.restaurant_rounded, title: 'نوع الوجبة', size: 17),
                           const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              for (final m in Meal.values) ...[
-                                if (m != Meal.values.first) const SizedBox(width: 8),
-                                Expanded(
-                                  child: SelectPill(
-                                    label: m.label,
-                                    icon: m.icon,
-                                    height: 48,
-                                    compact: true,
-                                    selected: kitchen.meal == m,
-                                    onTap: () => notifier.setMeal(m),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
+                          MealPicker(selected: kitchen.meal, onChanged: notifier.setMeal),
                         ],
                       ),
                     ),
@@ -171,27 +162,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             },
                           ),
                           const SizedBox(height: 14),
-                          // بروتين - نشويات - بقوليات / فاكهة وخضار - ألبان وجبن - توابل وصلصات
-                          for (final row in const [
-                            [IngredientCategory.protein, IngredientCategory.starches, IngredientCategory.legumes],
-                            [IngredientCategory.vegetables, IngredientCategory.dairy, IngredientCategory.spices],
-                          ]) ...[
-                            if (row.first != IngredientCategory.protein) const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                for (final c in row) ...[
-                                  if (c != row.first) const SizedBox(width: 10),
-                                  Expanded(
-                                    child: _CategoryTile(
-                                      category: c,
-                                      count: kitchen.selected.where((i) => catalog.groupOf(i) == c).length,
-                                      onTap: () => _openCategory(c),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
+                          if (special != null)
+                            _FeaturedIngredients(
+                              names: special.featured.where(catalog.chips.contains).toList(),
+                              catalog: catalog,
+                              selected: kitchen.selected,
+                              onToggle: notifier.toggle,
+                            )
+                          else
+                            _CategoryGrid(selected: kitchen.selected, catalog: catalog, onOpen: _openCategory),
                           if (kitchen.selected.isNotEmpty) ...[
                             const SizedBox(height: 16),
                             _SelectedChips(
@@ -204,6 +183,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ],
                       ),
                     ),
+                    if (special != null) ...[
+                      const SizedBox(height: 16),
+                      _SuitableGroups(
+                        special: special,
+                        meal: kitchen.meal,
+                        catalog: catalog,
+                        selected: kitchen.selected,
+                        expanded: _allGroups,
+                        onOpen: _openCategory,
+                        onMore: () => setState(() => _allGroups = !_allGroups),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     // المود النهارده
                     AppCard(
@@ -240,8 +231,58 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
-            _BottomActions(picked: kitchen.selected.length, matches: suggestions.length),
+            _BottomActions(meal: kitchen.meal, picked: kitchen.selected.length, matches: suggestions.length),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "كل الأكلات": opens every dish we have, to browse and pick from.
+class _AllDishesCard extends StatelessWidget {
+  const _AllDishesCard({required this.dishes});
+
+  final List<Dish> dishes;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final radius = BorderRadius.circular(22);
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: p.shadow),
+      child: Material(
+        color: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: p.border)),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => context.push('/dishes'),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                for (final d in dishes.where((d) => d.heroImage != null || d.cardImage != null).take(2)) ...[
+                  DishThumb(dish: d, size: 48),
+                  const SizedBox(width: 8),
+                ],
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('كل الأكلات',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
+                      Text('اتفرّج على ${arNum(dishes.length)} أكلة واختار',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, color: p.muted)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: p.subtle),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -384,9 +425,11 @@ class _TrendingCard extends StatelessWidget {
 /// - nothing picked: "اقترحلي أكلة" + "منيو كامل";
 /// - picked, with matching dishes: "وريني الأكلات (n)" + "أفكار AI";
 /// - picked, no match: "اقترحلي بالمكونات دي" + "منيو كامل".
+/// A full menu is a meal, so appetizers and sweets don't offer it.
 class _BottomActions extends StatelessWidget {
-  const _BottomActions({required this.picked, required this.matches});
+  const _BottomActions({required this.meal, required this.picked, required this.matches});
 
+  final Meal meal;
   final int picked;
   final int matches;
 
@@ -440,8 +483,10 @@ class _BottomActions extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: primary),
-          const SizedBox(width: 10),
-          secondary,
+          if (secondary != combo || meal.isMainMeal) ...[
+            const SizedBox(width: 10),
+            secondary,
+          ],
         ],
       ),
     );
@@ -625,16 +670,20 @@ class _HeroBanner extends StatelessWidget {
 
   final Meal meal;
 
-  String get _verb => switch (meal) {
-        Meal.breakfast => 'تفطر',
-        Meal.lunch => 'تتغدى',
-        Meal.dinner => 'تتعشى',
+  String get _ask => switch (meal) {
+        Meal.breakfast => 'تفطر إيه',
+        Meal.lunch => 'تتغدى إيه',
+        Meal.dinner => 'تتعشى إيه',
+        Meal.appetizer => 'تفتح نفسك بإيه',
+        Meal.dessert => 'تحلّي بإيه',
       };
 
   String get _photo => switch (meal) {
         Meal.breakfast => 'assets/images/hero_breakfast.jpg',
         Meal.lunch => 'assets/images/hero_lunch.jpg',
         Meal.dinner => 'assets/images/hero_dinner.jpg',
+        Meal.appetizer => 'assets/images/hero_appetizer.jpg',
+        Meal.dessert => 'assets/images/hero_dessert.jpg',
       };
 
   @override
@@ -703,7 +752,7 @@ class _HeroBanner extends StatelessWidget {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text('$_verb إيه النهارده؟',
+                    child: Text('$_ask النهارده؟',
                         maxLines: 1,
                         style: const TextStyle(
                             fontSize: 28, fontWeight: FontWeight.w700, height: 1.25, color: AppColors.white)),
@@ -1060,6 +1109,338 @@ class _CategoryPicture extends ConsumerWidget {
   }
 }
 
+/// The six general groups:
+/// بروتين - نشويات - بقوليات / فاكهة وخضار - ألبان وجبن - توابل وصلصات
+class _CategoryGrid extends StatelessWidget {
+  const _CategoryGrid({required this.selected, required this.catalog, required this.onOpen});
+
+  final Set<String> selected;
+  final Catalog catalog;
+  final ValueChanged<IngredientCategory> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (final row in const [
+          [IngredientCategory.protein, IngredientCategory.starches, IngredientCategory.legumes],
+          [IngredientCategory.vegetables, IngredientCategory.dairy, IngredientCategory.spices],
+        ]) ...[
+          if (row.first != IngredientCategory.protein) const SizedBox(height: 10),
+          Row(
+            children: [
+              for (final c in row) ...[
+                if (c != row.first) const SizedBox(width: 10),
+                Expanded(
+                  child: _CategoryTile(
+                    category: c,
+                    count: selected.where((i) => catalog.groupOf(i) == c).length,
+                    onTap: () => onOpen(c),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Appetizers and sweets: the ingredients they're made of, as photo tiles in a
+/// row you swipe sideways. Tap to pick.
+class _FeaturedIngredients extends StatelessWidget {
+  const _FeaturedIngredients({
+    required this.names,
+    required this.catalog,
+    required this.selected,
+    required this.onToggle,
+  });
+
+  final List<String> names;
+  final Catalog catalog;
+  final Set<String> selected;
+  final ValueChanged<String> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 104,
+      child: ListView.separated(
+        // Another meal starts from its first ingredient.
+        key: ValueKey(names.firstOrNull),
+        scrollDirection: Axis.horizontal,
+        itemCount: names.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (_, i) => _IngredientTile(
+          name: names[i],
+          emoji: catalog.emoji[names[i]],
+          image: catalog.images[names[i]],
+          selected: selected.contains(names[i]),
+          onTap: () => onToggle(names[i]),
+        ),
+      ),
+    );
+  }
+}
+
+class _IngredientTile extends StatelessWidget {
+  const _IngredientTile({
+    required this.name,
+    required this.emoji,
+    required this.image,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final String? emoji;
+  final String? image;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final plain = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 34),
+      child: FittedBox(child: Text(emoji ?? '🍽️', style: const TextStyle(fontSize: 38))),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: name,
+      excludeSemantics: true,
+      child: Material(
+        color: p.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: selected ? p.accent : p.border, width: selected ? 2.5 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 74,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (image == null)
+                  plain
+                else ...[
+                  AppImage(path: image, fit: BoxFit.cover, fallback: plain),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.45, 1],
+                        colors: [Color(0x00000000), Color(0xD90B0E17)],
+                      ),
+                    ),
+                  ),
+                ],
+                Positioned(
+                  left: 4,
+                  right: 4,
+                  bottom: 8,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(name,
+                        maxLines: 1,
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: image == null ? p.text : AppColors.white)),
+                  ),
+                ),
+                if (selected)
+                  const PositionedDirectional(
+                    top: 6,
+                    end: 6,
+                    child: CircleAvatar(
+                      radius: 12,
+                      backgroundColor: AppColors.green,
+                      child: Icon(Icons.check_rounded, size: 17, color: AppColors.white),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "مكونات مناسبة للحلويات": the groups that suit this kind of dish with two
+/// examples each, and "مكونات تانية" for all six groups. Cream in both themes.
+class _SuitableGroups extends StatelessWidget {
+  const _SuitableGroups({
+    required this.special,
+    required this.meal,
+    required this.catalog,
+    required this.selected,
+    required this.expanded,
+    required this.onOpen,
+    required this.onMore,
+  });
+
+  static const _cream = Color(0xFFFDEBD3);
+  static const _creamMuted = Color(0xFF5C5348);
+
+  final MealIngredients special;
+  final Meal meal;
+  final Catalog catalog;
+  final Set<String> selected;
+  final bool expanded;
+  final ValueChanged<IngredientCategory> onOpen;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final used = {...special.featured.where(catalog.chips.contains), ...ingredientsOf(catalog, meal)};
+
+    Widget tile({
+      required Color color,
+      required Widget picture,
+      required String title,
+      required String note,
+      required VoidCallback onTap,
+      int count = 0,
+    }) =>
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: count > 0 ? '$title: ${arNum(count)}' : '$title $note',
+            excludeSemantics: true,
+            child: Material(
+              color: color,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: count > 0 ? AppColors.green : Colors.transparent, width: 2),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: SizedBox(
+                  height: 122,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+                        child: Column(
+                          children: [
+                            SizedBox(height: 40, child: Center(child: picture)),
+                            const SizedBox(height: 6),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(title,
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                      fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                            ),
+                            Expanded(
+                              child: Text(note,
+                                  maxLines: 2,
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, height: 1.35, color: _creamMuted)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (count > 0)
+                        PositionedDirectional(
+                          top: 5,
+                          end: 5,
+                          child: CircleAvatar(
+                            radius: 10,
+                            backgroundColor: AppColors.green,
+                            child: Text(arNum(count),
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.white)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    const tints = [Color(0xFFFAD9A8), Color(0xFFFBD3B5), Color(0xFFEADCEB)];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: _cream, borderRadius: BorderRadius.circular(22)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Text('💡', style: TextStyle(fontSize: 26)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(special.title,
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                    Text(special.subtitle, style: const TextStyle(fontSize: 13, color: _creamMuted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (final (n, c) in special.groups.indexed) ...[
+                tile(
+                  color: tints[n],
+                  picture: FittedBox(child: Text(_groupEmoji(c), style: const TextStyle(fontSize: 32))),
+                  title: c.label,
+                  note: used.where((i) => catalog.groupOf(i) == c).take(2).join(' - '),
+                  count: selected.where((i) => catalog.groupOf(i) == c).length,
+                  onTap: () => onOpen(c),
+                ),
+                const SizedBox(width: 8),
+              ],
+              tile(
+                color: const Color(0xFFEDE3DC),
+                picture: CircleAvatar(
+                  radius: 17,
+                  backgroundColor: const Color(0xFF7D7A80),
+                  child: Icon(expanded ? Icons.remove_rounded : Icons.add_rounded, color: AppColors.white),
+                ),
+                title: expanded ? 'أقل' : 'أكتر',
+                note: 'كل المكونات',
+                onTap: onMore,
+              ),
+            ],
+          ),
+          if (expanded) ...[
+            const SizedBox(height: 12),
+            _CategoryGrid(selected: selected, catalog: catalog, onOpen: onOpen),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _groupEmoji(IngredientCategory c) => switch ((meal, c)) {
+        (Meal.dessert, IngredientCategory.starches) => '🌾',
+        (Meal.dessert, IngredientCategory.protein) => '🥚',
+        (Meal.dessert, IngredientCategory.dairy) => '🧈',
+        (_, IngredientCategory.dairy) => '🥛',
+        (_, IngredientCategory.vegetables) => '🥗',
+        (_, IngredientCategory.legumes) => '🫘',
+        _ => c.emojis,
+      };
+}
+
 /// A group as a photo tile: the uploaded photo (or built-in picture) with
 /// its name at the bottom; a green count badge when something is picked.
 class _CategoryTile extends ConsumerWidget {
@@ -1159,9 +1540,12 @@ class _CategoryTile extends ConsumerWidget {
 /// Bottom sheet with the ingredients of one group, tap to add/remove.
 /// Has its own search (same spelling-tolerant matching as the Home search).
 class _CategorySheet extends ConsumerStatefulWidget {
-  const _CategorySheet({required this.category});
+  const _CategorySheet({required this.category, required this.meal});
 
   final IngredientCategory category;
+
+  /// Appetizers and sweets: what they use comes first.
+  final Meal meal;
 
   @override
   ConsumerState<_CategorySheet> createState() => _CategorySheetState();
@@ -1183,7 +1567,11 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
     final p = context.palette;
     final catalog = ref.watch(catalogProvider);
     final selected = ref.watch(kitchenProvider).selected;
-    final all = catalog.chips.where((i) => catalog.groupOf(i) == category).toList();
+    var all = catalog.chips.where((i) => catalog.groupOf(i) == category).toList();
+    if (MealIngredients.of(widget.meal) != null) {
+      final first = ingredientsOf(catalog, widget.meal).where(all.contains).toList();
+      all = [...first, ...all.where((i) => !first.contains(i))];
+    }
     // Other names count too (حليب -> لبن).
     final viaSynonym = {
       for (final e in catalog.synonyms.entries)

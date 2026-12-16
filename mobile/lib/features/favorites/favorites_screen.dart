@@ -50,7 +50,7 @@ class FavoritesScreen extends ConsumerWidget {
                           PrimaryCta(
                             label: 'دوّر على أكلة',
                             icon: Icons.search_rounded,
-                            onTap: () => context.go('/'),
+                            onTap: () => context.push('/dishes'),
                           ),
                         ],
                       )

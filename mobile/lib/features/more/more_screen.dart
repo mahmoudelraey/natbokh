@@ -103,6 +103,11 @@ class MoreScreen extends ConsumerWidget {
             const _GroupTitle('المطبخ'),
             _Group(children: [
               _Item(
+                icon: Icons.menu_book_rounded,
+                title: 'كل الأكلات',
+                onTap: () => context.push('/dishes'),
+              ),
+              _Item(
                 icon: Icons.restaurant_menu_rounded,
                 title: 'منيو النهارده',
                 trailing: menuCount == 0 ? null : _CountBadge(menuCount),

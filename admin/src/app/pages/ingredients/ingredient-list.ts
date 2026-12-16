@@ -17,6 +17,7 @@ import { ConfirmDialog, ConfirmData } from '../../shared/confirm-dialog';
 import { matchesQuery } from '../../shared/search';
 import { CategoryImages } from './category-images';
 import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
+import { IngredientViewDialog } from './ingredient-view-dialog';
 
 @Component({
   selector: 'app-ingredient-list',
@@ -111,6 +112,9 @@ import { IngredientDialog, IngredientDialogData } from './ingredient-dialog';
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let i" class="actions">
+            <button matIconButton (click)="view(i)" matTooltip="عرض" [attr.aria-label]="'عرض ' + i.name">
+              <mat-icon>visibility</mat-icon>
+            </button>
             <button matIconButton (click)="edit(i)" matTooltip="تعديل" aria-label="تعديل">
               <mat-icon>edit</mat-icon>
             </button>
@@ -179,6 +183,15 @@ export class IngredientListPage {
         this.snack.open(errorMessage(e), 'تمام', { duration: 5000 });
       },
     });
+  }
+
+  view(ingredient: AdminIngredient): void {
+    this.dialog
+      .open<IngredientViewDialog, AdminIngredient, 'edit'>(IngredientViewDialog, { data: ingredient, width: '520px' })
+      .afterClosed()
+      .subscribe((next) => {
+        if (next === 'edit') this.edit(ingredient);
+      });
   }
 
   edit(ingredient: AdminIngredient | null): void {

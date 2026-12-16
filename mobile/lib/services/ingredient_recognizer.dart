@@ -235,9 +235,17 @@ String _normalize(String s) => normalizeAr(s);
 /// [synonyms] comes from the catalog (backend aliases or the offline list).
 Set<String> parseIngredients(String text, [Map<String, String>? synonyms]) {
   final normalized = _normalize(text);
+  final words = {for (final e in (synonyms ?? kSynonyms).entries) _normalize(e.key): e.value}..remove('');
   final found = <String>{};
-  (synonyms ?? kSynonyms).forEach((word, canonical) {
-    if (normalized.contains(_normalize(word))) found.add(canonical);
+  words.forEach((word, canonical) {
+    // "موز" is not in "موزة ضاني": skip half a word where a longer name starts.
+    for (var at = normalized.indexOf(word); at >= 0; at = normalized.indexOf(word, at + 1)) {
+      final end = at + word.length;
+      final halfWord = end < normalized.length && normalized[end] != ' ';
+      if (halfWord && words.keys.any((w) => w.length > word.length && normalized.startsWith(w, at))) continue;
+      found.add(canonical);
+      break;
+    }
   });
   return found;
 }

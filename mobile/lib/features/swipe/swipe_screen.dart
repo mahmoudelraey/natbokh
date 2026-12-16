@@ -90,7 +90,9 @@ class DishDeck extends ConsumerStatefulWidget {
 }
 
 class _DishDeckState extends ConsumerState<DishDeck> {
-  static const _threshold = 110.0;
+  /// How far to drag the card, or how fast to flick it, to move to another one.
+  static const _threshold = 70.0;
+  static const _flickSpeed = 600.0;
 
   int _index = 0;
   Offset _drag = Offset.zero;
@@ -134,12 +136,16 @@ class _DishDeckState extends ConsumerState<DishDeck> {
     _skip();
   }
 
-  void _onPanEnd(FeedItem item) {
-    // Physical right = cook it, left = not today.
-    if (_drag.dx > _threshold) {
-      _cook(item);
-    } else if (_drag.dx < -_threshold) {
+  void _onPanEnd(DragEndDetails details) {
+    final speed = details.velocity.pixelsPerSecond.dx;
+    // A quick flick counts too, if it goes the way the card was dragged.
+    final flicked = speed.abs() > _flickSpeed && speed.sign == _drag.dx.sign;
+    final moved = flicked || _drag.dx.abs() > _threshold;
+    // Physical right = next dish, left = previous one. Only a tap picks a dish.
+    if (moved && _drag.dx > 0) {
       _skip();
+    } else if (moved && _drag.dx < 0) {
+      _undo(); // on the first card it just springs back
     } else {
       setState(() => _drag = Offset.zero);
     }
@@ -274,7 +280,7 @@ class _DishDeckState extends ConsumerState<DishDeck> {
                     : GestureDetector(
                         onTap: () => _cook(current),
                         onPanUpdate: (d) => setState(() => _drag += d.delta),
-                        onPanEnd: (_) => _onPanEnd(current),
+                        onPanEnd: _onPanEnd,
                         child: Transform.translate(
                           offset: _drag,
                           child: Transform.rotate(
@@ -284,9 +290,9 @@ class _DishDeckState extends ConsumerState<DishDeck> {
                               children: [
                                 _FeedCard(item: current!, open: widget.open),
                                 // Says what letting go will do.
-                                if (_drag.dx.abs() > 30)
+                                if (_drag.dx > 30 || (_drag.dx < -30 && _index > 0))
                                   _SwipeStamp(
-                                    cook: _drag.dx > 0,
+                                    next: _drag.dx > 0,
                                     strength: ((_drag.dx.abs() - 30) / _threshold).clamp(0, 1).toDouble(),
                                   ),
                               ],
@@ -458,25 +464,25 @@ class _RoundAction extends StatelessWidget {
   }
 }
 
-/// "هطبخها" / "مش النهارده" over the card while dragging.
+/// "اللي بعدها" / "اللي قبلها" over the card while dragging.
 class _SwipeStamp extends StatelessWidget {
-  const _SwipeStamp({required this.cook, required this.strength});
+  const _SwipeStamp({required this.next, required this.strength});
 
-  final bool cook;
+  final bool next;
   final double strength;
 
   @override
   Widget build(BuildContext context) {
-    final color = cook ? AppColors.cook : AppColors.skip;
+    const color = AppColors.white;
     return IgnorePointer(
       child: Align(
-        alignment: cook ? Alignment.topLeft : Alignment.topRight,
+        alignment: next ? Alignment.topLeft : Alignment.topRight,
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Opacity(
             opacity: 0.35 + 0.65 * strength,
             child: Transform.rotate(
-              angle: cook ? -0.2 : 0.2,
+              angle: next ? -0.2 : 0.2,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 decoration: BoxDecoration(
@@ -484,8 +490,8 @@ class _SwipeStamp extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   color: Colors.black26,
                 ),
-                child: Text(cook ? 'هطبخها' : 'مش النهارده',
-                    style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.w900)),
+                child: Text(next ? 'اللي بعدها' : 'اللي قبلها',
+                    style: const TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.w900)),
               ),
             ),
           ),
@@ -733,6 +739,15 @@ class _EmptyDeck extends StatelessWidget {
             minimumSize: const Size(220, 52),
             textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton(
+          onPressed: () => context.push('/dishes'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: context.palette.text,
+            side: BorderSide(color: context.palette.border),
+          ),
+          child: const Text('اختار من كل الأكلات'),
         ),
         const SizedBox(height: 10),
         OutlinedButton(

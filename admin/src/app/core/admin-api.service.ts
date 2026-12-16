@@ -58,6 +58,11 @@ export class AdminApi {
     return this.http.delete<void>(`${this.base}/dishes/${encodeURIComponent(id)}`);
   }
 
+  /** A dish as the app gets it (library photo included); 404 when it's hidden from the app. */
+  appDish(id: string): Observable<Dish> {
+    return this.http.get<Dish>(`/api/v1/dishes/${encodeURIComponent(id)}`);
+  }
+
   // ---- Ingredients ----
 
   ingredients(): Observable<AdminIngredient[]> {

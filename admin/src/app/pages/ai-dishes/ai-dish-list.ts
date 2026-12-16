@@ -17,7 +17,9 @@ import { AdminApi } from '../../core/admin-api.service';
 import { errorMessage } from '../../core/errors';
 import { AI_STATUS_LABEL, AdminAiDish, AiDishStatus } from '../../core/models';
 import { ConfirmData, ConfirmDialog } from '../../shared/confirm-dialog';
-import { matchesQuery } from '../../shared/search';
+import { DishFilters } from '../../shared/dish-filters';
+import { AiDishListState } from '../../shared/dish-list-state';
+import { DishPager } from '../../shared/dish-pager';
 import { AiDishDialog } from './ai-dish-dialog';
 
 type Filter = AiDishStatus | 'ALL';
@@ -40,6 +42,8 @@ type Filter = AiDishStatus | 'ALL';
     MatMenuModule,
     MatTooltipModule,
     MatProgressBarModule,
+    DishFilters,
+    DishPager,
   ],
   template: `
     <div class="page-header">
@@ -55,14 +59,14 @@ type Filter = AiDishStatus | 'ALL';
         <input
           matInput
           placeholder="دوّر بالاسم أو مكون"
-          [ngModel]="query()"
-          (ngModelChange)="query.set($event)"
+          [ngModel]="state.query()"
+          (ngModelChange)="state.setQuery($event)"
           aria-label="دوّر في أكلات الذكاء الاصطناعي"
         />
       </mat-form-field>
       <mat-button-toggle-group
-        [value]="filter()"
-        (change)="setFilter($event.value)"
+        [value]="state.status()"
+        (change)="state.setStatus($event.value)"
         aria-label="فلتر الحالة"
         hideSingleSelectionIndicator
       >
@@ -77,12 +81,14 @@ type Filter = AiDishStatus | 'ALL';
       </mat-button-toggle-group>
     </div>
 
+    <app-dish-filters [state]="state" />
+
     @if (loading()) {
       <mat-progress-bar mode="indeterminate" />
     }
 
     <div class="table-wrap">
-      <table mat-table [dataSource]="filtered()">
+      <table mat-table [dataSource]="paged()">
         <ng-container matColumnDef="name">
           <th mat-header-cell *matHeaderCellDef>الأكلة</th>
           <td mat-cell *matCellDef="let r">
@@ -132,6 +138,9 @@ type Filter = AiDishStatus | 'ALL';
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let r" class="actions">
+            <button matIconButton (click)="open(r)" matTooltip="عرض" [attr.aria-label]="'عرض ' + r.dish.name">
+              <mat-icon>visibility</mat-icon>
+            </button>
             @if (r.status !== 'TRUSTED') {
               <button matIconButton (click)="setStatus(r, 'TRUSTED')" matTooltip="وافق واعرضها للكل" aria-label="وافق">
                 <mat-icon>verified</mat-icon>
@@ -141,7 +150,6 @@ type Filter = AiDishStatus | 'ALL';
               <mat-icon>more_vert</mat-icon>
             </button>
             <mat-menu #menu="matMenu">
-              <button mat-menu-item (click)="open(r)"><mat-icon>visibility</mat-icon> عرض الوصفة</button>
               @if (r.status !== 'REJECTED') {
                 <button mat-menu-item (click)="setStatus(r, 'REJECTED')"><mat-icon>thumb_down</mat-icon> ارفض</button>
               }
@@ -164,8 +172,8 @@ type Filter = AiDishStatus | 'ALL';
           <td class="mat-cell empty" [attr.colspan]="columns.length">
             @if (loading()) {
               بنحمّل…
-            } @else if (query().trim()) {
-              مفيش أكلات بالاسم ده
+            } @else if (state.hasFilters()) {
+              مفيش أكلات بالبحث أو الفلاتر دي
             } @else {
               مفيش أكلات هنا لسه. هتظهر أول ما حد يستخدم ✨ في التطبيق.
             }
@@ -173,9 +181,11 @@ type Filter = AiDishStatus | 'ALL';
         </tr>
       </table>
     </div>
+    <app-dish-pager [state]="state" [total]="filtered().length" />
   `,
   styles: `
     .search { width: 240px; }
+    mat-button-toggle-group { max-width: 100%; overflow-x: auto; } /* phones: swipe the tabs */
     .count {
       margin-inline-start: 6px; font-size: 12px; padding: 0 7px; border-radius: 10px;
       background: var(--mat-sys-surface-container-highest);
@@ -216,32 +226,23 @@ export class AiDishListPage {
 
   protected readonly rows = signal<AdminAiDish[]>([]);
   protected readonly loading = signal(true);
-  protected readonly filter = signal<Filter>('PENDING');
-  protected readonly query = signal('');
-  /** Rows matching the search box (name, description or any ingredient). */
-  private readonly searched = computed(() => {
-    const q = this.query();
-    return this.rows().filter((r) =>
-      matchesQuery(q, r.dish.name, r.dish.subtitle, ...r.dish.ingredients.map((i) => i.name)),
-    );
-  });
+  protected readonly state = inject(AiDishListState);
+  /** Rows matching the search, meal and mood, in any status. */
+  private readonly matching = computed(() => this.rows().filter((r) => this.state.matches(r.dish)));
   protected readonly filtered = computed(() => {
-    const f = this.filter();
-    return f === 'ALL' ? this.searched() : this.searched().filter((r) => r.status === f);
+    const status = this.state.status();
+    return status === 'ALL' ? this.matching() : this.matching().filter((r) => r.status === status);
   });
-  /** Counts follow the search, so the tabs show where the matches are. */
+  protected readonly paged = computed(() => this.state.slice(this.filtered()));
+  /** Counts follow the search and filters, so the tabs show where the matches are. */
   protected readonly counts = computed(() => {
-    const c: Record<string, number> = { ALL: this.searched().length };
-    for (const r of this.searched()) c[r.status] = (c[r.status] ?? 0) + 1;
+    const c: Record<string, number> = { ALL: this.matching().length };
+    for (const r of this.matching()) c[r.status] = (c[r.status] ?? 0) + 1;
     return c;
   });
 
   constructor() {
     this.load();
-  }
-
-  protected setFilter(value: Filter): void {
-    this.filter.set(value);
   }
 
   private load(): void {

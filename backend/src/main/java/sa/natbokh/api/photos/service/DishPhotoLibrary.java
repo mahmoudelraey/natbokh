@@ -36,6 +36,9 @@ public class DishPhotoLibrary {
 
     public static final String URL_PREFIX = "/api/v1/images/library/";
     static final String FOLDER = "dish-photos/";
+    /** Ingredient photos: "ingredient-banana.jpg" is {@code ingredient-photos/banana.jpg}. */
+    private static final String INGREDIENT_FOLDER = "ingredient-photos/";
+    private static final String INGREDIENT_PREFIX = "ingredient-";
     private static final Pattern FILE = Pattern.compile("^[a-z0-9-]{1,60}\\.jpg$");
 
     /** One line of photos.json. {@code not}: words that mean a different dish ("كباب حلة"). */
@@ -101,6 +104,10 @@ public class DishPhotoLibrary {
 
     /** The photo file behind an address name, e.g. "molokhia.jpg", if it is in the library. */
     public Optional<ClassPathResource> file(String name) {
+        if (name.startsWith(INGREDIENT_PREFIX) && FILE.matcher(name).matches()) {
+            ClassPathResource photo = new ClassPathResource(INGREDIENT_FOLDER + name.substring(INGREDIENT_PREFIX.length()));
+            return photo.exists() ? Optional.of(photo) : Optional.empty();
+        }
         return files.contains(name) ? Optional.of(new ClassPathResource(FOLDER + name)) : Optional.empty();
     }
 
