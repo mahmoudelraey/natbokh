@@ -1,0 +1,52 @@
+name: natbokh_eh
+description: "نطبخ إيه النهارده؟ — Arabic cooking assistant app."
+publish_to: 'none'
+version: 0.3.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: any
+  go_router: any
+  google_fonts: any
+  url_launcher: any
+  http: any
+  shared_preferences: any
+  speech_to_text: any
+  flutter_tts: any
+  audioplayers: any
+  # Google AdMob banners (test ads until real ids are given at build time).
+  google_mobile_ads: any
+  flutter_local_notifications: ^22.0.0
+  timezone: ^0.11.2
+  google_sign_in: ^7.2.0
+  share_plus: ^13.3.1
+  in_app_review: ^2.0.12
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+  # App icon from assets/icon/: run `dart run flutter_launcher_icons` after changing it.
+  flutter_launcher_icons: any
+
+flutter_launcher_icons:
+  android: "ic_launcher"
+  ios: true
+  remove_alpha_ios: true
+  image_path: "assets/icon/app_icon.png"
+  # Android 8+: cream background + the logo; the launcher shapes it (circle, squircle…).
+  adaptive_icon_background: "#FFF8EC"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+  min_sdk_android: 21
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/sounds/

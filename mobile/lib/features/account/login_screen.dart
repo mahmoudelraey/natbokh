@@ -88,7 +88,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             GoogleButton(busy: _busy, onTap: GoogleAuth.supported ? _google : null),
             if (_error != null) ...[
               const SizedBox(height: 14),
-              Text(_error!,
+              // Selectable: the user can copy Google's reason and send it.
+              SelectableText(_error!,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: p.coralText, fontWeight: FontWeight.w600)),
             ],

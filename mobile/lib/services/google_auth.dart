@@ -30,8 +30,12 @@ class GoogleAuth {
       _ready ??= GoogleSignIn.instance.initialize(serverClientId: kGoogleServerClientId);
 
   /// Shows Google's account picker. Null when the user closed it.
+  ///
+  /// When Google refuses (wrong SHA-1, missing Android client, …) the error says why: Google's
+  /// own code and text, so the setup can be fixed from what the screen shows.
   static Future<String?> idToken() async {
     if (!supported) throw ApiException('الدخول بجوجل متاح من تطبيق الموبايل بس');
+    final started = DateTime.now();
     try {
       await _init();
       final account = await GoogleSignIn.instance.authenticate();
@@ -39,10 +43,45 @@ class GoogleAuth {
       if (token == null || token.isEmpty) throw ApiException('جوجل مرجّعش بيانات الدخول، جرّب تاني');
       return token;
     } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled) return null;
       debugPrint('Google sign-in failed: ${e.code} ${e.description}');
-      throw ApiException('مقدرناش ندخل بجوجل، جرّب تاني');
+      if (e.code == GoogleSignInExceptionCode.canceled && !_refusedByGoogle(e, started)) {
+        return null; // the user closed the account list
+      }
+      throw ApiException(_explain(e.code.name, e.description));
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      debugPrint('Google sign-in failed: $e');
+      throw ApiException(_explain('error', e.toString()));
     }
+  }
+
+  /// "Canceled" is also what Google says when it refuses the app before showing any account
+  /// (setup problems): that comes back at once, or with Google's own error number.
+  static bool _refusedByGoogle(GoogleSignInException e, DateTime started) {
+    final text = (e.description ?? '').toLowerCase();
+    final quick = DateTime.now().difference(started) < const Duration(seconds: 2);
+    return quick ||
+        text.contains('[16]') ||
+        text.contains('[10]') ||
+        text.contains('reauth') ||
+        text.contains('developer') ||
+        text.contains('no credential');
+  }
+
+  static String _explain(String code, String? description) {
+    final hint = switch (code) {
+      'clientConfigurationError' || 'providerConfigurationError' =>
+        'غالبًا الـ Android client في Google Cloud ناقص أو الـ SHA-1 بتاعه غلط.',
+      'uiUnavailable' => 'جوجل مقدرش يفتح اختيار الحساب على الموبايل ده.',
+      'interrupted' => 'الدخول اتقطع، جرّب تاني.',
+      'canceled' =>
+        'جوجل قفل قبل ما يظهر الحسابات: غالبًا الـ SHA-1 أو اسم الباكدج في الـ Android client مش مطابق، أو الـ client لسه جديد (استنى شوية).',
+      _ => 'جرّب تاني، ولو فضلت ابعت الرسالة دي.',
+    };
+    final details = (description == null || description.trim().isEmpty) ? '' : '\n${description.trim()}';
+    final id = kGoogleServerClientId.length > 16 ? '${kGoogleServerClientId.substring(0, 16)}…' : kGoogleServerClientId;
+    return 'مقدرناش ندخل بجوجل. $hint\n(Google: $code$details · client $id)';
   }
 
   /// Forgets the picked account, so the next login asks which one again.
