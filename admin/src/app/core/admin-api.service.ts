@@ -16,6 +16,7 @@ import {
   SettingsUpdate,
   SettingsView,
   AdminRating,
+  SearchMiss,
 } from './models';
 
 /**
@@ -113,8 +114,28 @@ export class AdminApi {
     return this.http.patch<void>(`${this.base}/ai-dishes/${encodeURIComponent(id)}/status`, { status });
   }
 
+  /** Our dishes that look most like this AI dish, best first. */
+  similarAiDish(id: string): Observable<Dish[]> {
+    return this.http.get<Dish[]>(`${this.base}/ai-dishes/${encodeURIComponent(id)}/similar`);
+  }
+
+  /** "دي نفس أكلة…": the AI dish's name becomes another name of our dish; the AI copy is hidden. */
+  sameAsAiDish(id: string, dishId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/ai-dishes/${encodeURIComponent(id)}/same-as`, { dishId });
+  }
+
   deleteAiDish(id: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/ai-dishes/${encodeURIComponent(id)}`);
+  }
+
+  // ---- اللي الناس دوّرت عليه ----
+
+  searchMisses(): Observable<SearchMiss[]> {
+    return this.http.get<SearchMiss[]>(`${this.base}/search-misses`, { params: { limit: 200 } });
+  }
+
+  dismissSearchMiss(key: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/search-misses`, { params: { key } });
   }
 
   // ---- الإعدادات ----

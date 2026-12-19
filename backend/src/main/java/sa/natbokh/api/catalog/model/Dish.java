@@ -70,6 +70,12 @@ public class Dish {
     @Enumerated(EnumType.STRING)
     private Set<Meal> meals = new HashSet<>();
 
+    /** Other names people use for it (طعمية: فلافل), for search and for matching AI dishes. */
+    @ElementCollection
+    @CollectionTable(name = "dish_alias", joinColumns = @JoinColumn(name = "dish_id"))
+    @Column(name = "alias")
+    private Set<String> aliases = new java.util.LinkedHashSet<>();
+
     @OneToMany(mappedBy = "dish", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sortOrder")
     private List<DishIngredient> ingredients = new ArrayList<>();
@@ -114,6 +120,13 @@ public class Dish {
     public void setCardImage(String cardImage) { this.cardImage = cardImage; }
     public void setHeroImage(String heroImage) { this.heroImage = heroImage; }
     public void setActive(boolean active) { this.active = active; }
+
+    public Set<String> getAliases() { return aliases; }
+
+    public void replaceAliases(Collection<String> newAliases) {
+        aliases.clear();
+        aliases.addAll(newAliases);
+    }
 
     public void replaceMoods(Collection<Mood> newMoods) {
         moods.clear();

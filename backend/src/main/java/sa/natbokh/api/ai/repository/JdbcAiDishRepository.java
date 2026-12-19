@@ -121,7 +121,7 @@ public class JdbcAiDishRepository implements AiDishRepository {
     public List<AdminRow> listForAdmin(AiDishStatus status) {
         return jdbc.query("""
                         select id, provider, status, admin_locked, times_suggested, completions, likes, dislikes,
-                               created_at, payload::text
+                               created_at, payload::text, not_egyptian
                         from ai_dish
                         where (cast(? as varchar) is null or status = cast(? as varchar))
                         order by (status = 'PENDING') desc, completions desc, times_suggested desc, created_at desc
@@ -137,8 +137,34 @@ public class JdbcAiDishRepository implements AiDishRepository {
                         rs.getInt("likes"),
                         rs.getInt("dislikes"),
                         toInstant(rs.getTimestamp("created_at")),
-                        read(rs.getString("payload"))),
+                        read(rs.getString("payload")),
+                        rs.getBoolean("not_egyptian")),
                 status == null ? null : status.name(), status == null ? null : status.name());
+    }
+
+    @Override
+    public Optional<StoredDish> findByNameKey(String nameKey) {
+        return jdbc.query("select id, provider, status, payload::text from ai_dish where name_key = ?",
+                storedMapper(), nameKey).stream().findFirst();
+    }
+
+    @Override
+    public java.util.Set<String> savedNameKeys(java.util.Collection<String> nameKeys) {
+        if (nameKeys.isEmpty()) {
+            return java.util.Set.of();
+        }
+        String marks = String.join(",", java.util.Collections.nCopies(nameKeys.size(), "?"));
+        return new java.util.HashSet<>(jdbc.queryForList(
+                "select name_key from ai_dish where name_key in (" + marks + ")", String.class,
+                nameKeys.toArray()));
+    }
+
+    @Override
+    public void markNotEgyptian(String id) {
+        jdbc.update("""
+                update ai_dish set status = 'REJECTED', not_egyptian = true, updated_at = now()
+                where id = ? and not admin_locked
+                """, id);
     }
 
     @Override

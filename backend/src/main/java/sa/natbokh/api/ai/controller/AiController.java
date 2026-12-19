@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import sa.natbokh.api.ai.dto.AiDtos.FeedbackRequest;
 import sa.natbokh.api.ai.dto.AiDtos.FeedbackResult;
+import sa.natbokh.api.ai.dto.AiDtos.NamedJobRequest;
 import sa.natbokh.api.ai.dto.AiJobRequest;
 import sa.natbokh.api.ai.model.AiJob;
 import sa.natbokh.api.ai.service.AiDishService;
@@ -67,6 +68,20 @@ public class AiController {
                                                HttpServletRequest http) {
         AiJob job = ai.start(request.toSuggestionRequest(), fresh, request.excludeOrEmpty(),
                 quota.gate(deviceId, http.getRemoteAddr()), request.isCombo());
+        return ai.publicJob(job.id());
+    }
+
+    /**
+     * A recipe for a dish the user searched for and didn't find: {"name": "كشك", "meal": "LUNCH"}.
+     * Ours or a saved one when we have it, else one AI service writes it (one of the phone's
+     * daily AI requests). Same answer as POST /jobs; poll GET /jobs/{id}.
+     */
+    @PostMapping("/named-jobs")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public AiSuggestionService.PublicJob startNamed(@Valid @RequestBody NamedJobRequest request,
+                                                    @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                                    HttpServletRequest http) {
+        AiJob job = ai.startNamed(request.name(), request.meal(), quota.gate(deviceId, http.getRemoteAddr()));
         return ai.publicJob(job.id());
     }
 

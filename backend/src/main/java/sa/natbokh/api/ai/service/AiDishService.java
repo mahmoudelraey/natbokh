@@ -10,6 +10,9 @@ import sa.natbokh.api.ai.dto.AiDtos.FeedbackRequest;
 import sa.natbokh.api.ai.dto.AiDtos.FeedbackResult;
 import sa.natbokh.api.ai.model.AiDishStatus;
 import sa.natbokh.api.ai.repository.AiDishRepository;
+import sa.natbokh.api.catalog.dto.CatalogDtos.DishDto;
+import sa.natbokh.api.catalog.service.CatalogService;
+import sa.natbokh.api.common.text.DishNames;
 import sa.natbokh.api.catalog.dto.CatalogDtos.CookStepDto;
 import sa.natbokh.api.common.exception.NotFoundException;
 import sa.natbokh.api.images.service.ImageStorage;
@@ -35,9 +38,18 @@ public class AiDishService {
     /** Deletes photos of dishes that were removed or got new ones (null in tests). */
     private final ImageStorage images;
 
+    /** Our own dishes, to mark AI dishes we already have (null in tests). */
+    private CatalogService catalog;
+
     @Autowired
-    public AiDishService(AiDishRepository store, SettingsService settings, ImageStorage images) {
+    public AiDishService(AiDishRepository store, SettingsService settings, ImageStorage images,
+                         CatalogService catalog) {
         this(store, () -> settings.current().trust(), images);
+        this.catalog = catalog;
+    }
+
+    private DishNames.Index<DishDto> ownDishes() {
+        return DishNames.index(catalog == null ? List.of() : catalog.ownDishes());
     }
 
     AiDishService(AiDishRepository store, Supplier<AiProperties.Trust> trust) {
@@ -75,10 +87,24 @@ public class AiDishService {
     // ---- Admin ----
 
     public List<AdminAiDishDto> list(AiDishStatus status) {
+        DishNames.Index<DishDto> ours = ownDishes();
         return store.listForAdmin(status).stream()
                 .map(r -> new AdminAiDishDto(r.id(), r.provider(), r.status(), r.adminLocked(),
-                        r.timesSuggested(), r.completions(), r.likes(), r.dislikes(), r.createdAt(), r.dish()))
+                        r.timesSuggested(), r.completions(), r.likes(), r.dislikes(), r.createdAt(), r.dish(),
+                        ours.has(r.dish().name()), r.notEgyptian()))
                 .toList();
+    }
+
+    /** Our dishes whose names look most like this AI dish's, best first (for "دي نفس أكلة…"). */
+    public List<DishDto> similar(String id, int limit) {
+        AiDishRepository.StoredDish d = store.find(id)
+                .orElseThrow(() -> new NotFoundException("AI dish not found: " + id));
+        return ownDishes().similar(d.dish().name(), limit);
+    }
+
+    /** The AI dish's name, to save as another name of one of our dishes. */
+    public String name(String id) {
+        return store.find(id).orElseThrow(() -> new NotFoundException("AI dish not found: " + id)).dish().name();
     }
 
     /** The admin's choice wins over the automatic rules (except PENDING, which hands control back). */

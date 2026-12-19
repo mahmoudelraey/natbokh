@@ -78,9 +78,9 @@ export class DishListState extends ListState {}
 /** The "أكلات الذكاء الاصطناعي" page, with its status tab. */
 @Injectable({ providedIn: 'root' })
 export class AiDishListState extends ListState {
-  readonly status = signal<AiDishStatus | 'ALL'>('PENDING');
+  readonly status = signal<AiDishStatus | 'ALL' | 'IN_CATALOG'>('PENDING');
 
-  setStatus(value: AiDishStatus | 'ALL'): void {
+  setStatus(value: AiDishStatus | 'ALL' | 'IN_CATALOG'): void {
     this.status.set(value);
     this.firstPage();
   }

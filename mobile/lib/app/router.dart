@@ -55,9 +55,11 @@ final appRouter = GoRouter(
       path: '/ai',
       // /ai?open=1 = "اقترح عليّا على طول": no ingredients, AI picks for the meal and mood.
       // /ai?combo=1 = "اقترح منيو كامل": full meals of 2–3 dishes.
+      // /ai?dish=كشك = the recipe of a dish the user searched for and we don't have.
       builder: (context, state) => AiScreen(
         open: state.uri.queryParameters['open'] == '1',
         combo: state.uri.queryParameters['combo'] == '1',
+        dish: state.uri.queryParameters['dish']?.trim().isEmpty ?? true ? null : state.uri.queryParameters['dish']!.trim(),
       ),
     ),
     // Mobile-number login; ?next=/my-recipes opens "وصفاتي" afterwards.
@@ -68,7 +70,8 @@ final appRouter = GoRouter(
     // "كل الأكلات": browse every dish and pick.
     GoRoute(
       path: '/dishes',
-      builder: (context, state) => const DishesScreen(),
+      // /dishes?q=فراخ opens with that search ("شوف كل النتايج" on Home).
+      builder: (context, state) => DishesScreen(query: state.uri.queryParameters['q'] ?? ''),
     ),
     // "الأكتر طبخاً النهارده" → المزيد.
     GoRoute(

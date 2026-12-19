@@ -29,6 +29,7 @@ import sa.natbokh.api.catalog.model.Mood;
 import sa.natbokh.api.catalog.service.CatalogService;
 import sa.natbokh.api.photos.service.DishPhotoLibrary;
 import sa.natbokh.api.common.exception.NotFoundException;
+import sa.natbokh.api.common.text.DishNames;
 import sa.natbokh.api.settings.model.AppSettings;
 import sa.natbokh.api.settings.model.SettingsChangedEvent;
 import sa.natbokh.api.settings.service.SettingsService;
@@ -359,8 +360,7 @@ public class AiSuggestionService {
             return job;
         }
 
-        AiMapperContext ctx = new AiMapperContext(new AiDishMapper(catalog.listIngredients()),
-                catalogByName(catalog.listDishes()));
+        AiMapperContext ctx = context();
 
         // No ingredients picked ("اقترح عليّا على طول"): popular dishes for the meal and mood.
         boolean open = isOpen(have, ctx.mapper().staples());
@@ -462,15 +462,13 @@ public class AiSuggestionService {
         return toPublic(s, q.remaining(), q.limitReached(), jobMenus.get(id));
     }
 
-    private record AiMapperContext(AiDishMapper mapper, Map<String, DishDto> catalogByName) {
+    /** {@code catalog}: our dishes (and trusted AI ones) by name, to answer with our own recipe. */
+    private record AiMapperContext(AiDishMapper mapper, DishNames.Index<DishDto> catalog) {
     }
 
-    static Map<String, DishDto> catalogByName(List<DishDto> dishes) {
-        Map<String, DishDto> byName = new java.util.HashMap<>();
-        for (DishDto d : dishes) {
-            byName.putIfAbsent(AiJob.normalize(d.name()), d);
-        }
-        return byName;
+    private AiMapperContext context() {
+        return new AiMapperContext(new AiDishMapper(catalog.listIngredients()),
+                DishNames.index(catalog.listDishes()));
     }
 
     /**
@@ -478,12 +476,17 @@ public class AiSuggestionService {
      * photos); only new dishes are saved as AI dishes.
      */
     private List<SuggestionDto> useCatalogOrSave(AiProvider p, List<SuggestionDto> mapped, AiMapperContext ctx,
-                                                 Set<String> have, Set<String> staples) {
+                                                 Set<String> have, Set<String> staples, int maxTokens,
+                                                 boolean checkEgyptian) {
         List<SuggestionDto> out = new ArrayList<>();
         List<SuggestionDto> fresh = new ArrayList<>();
         List<Integer> freshAt = new ArrayList<>();
+        if (checkEgyptian) {
+            mapped = withoutForeign(p, mapped, ctx, maxTokens);
+        }
         for (SuggestionDto s : mapped) {
-            DishDto ours = ctx.catalogByName().get(AiJob.normalize(s.dish().name()));
+            // Same name, spelled differently, or ours "with something" (ملوخية بالفراخ = ملوخية).
+            DishDto ours = ctx.catalog().find(s.dish().name());
             if (ours != null) {
                 out.add(rematch(ours, have, staples));
             } else {
@@ -567,9 +570,12 @@ public class AiSuggestionService {
             Set<String> staples = ctx.mapper().staples();
             Set<String> spices = ctx.mapper().spices();
             int required = SuggestionRanker.requiredMain(have, staples, spices, MIN_MAIN_AI);
-            List<SuggestionDto> list = useCatalogOrSave(p, mapped, ctx, have, staples).stream()
+            List<SuggestionDto> list = useCatalogOrSave(p, mapped, ctx, have, staples, slot.maxTokens(), true).stream()
                     // Already on the user's screen ("اقتراحات أكتر").
                     .filter(s -> !excluded.contains(AiJob.normalize(s.dish().name())))
+                    // غدا / عشا: a soup or salad on its own is not the meal (full menus keep
+                    // them as the meal's sides).
+                    .filter(s -> combo || MenuHarmony.fitsMeal(s.dish().name(), request.meal()))
                     // Open mode: the user picked nothing, so everything is "missing" by design.
                     // Full meals: the user's ingredients are only a hint.
                     .filter(s -> open || combo || s.missing().size() <= 3)
@@ -728,6 +734,16 @@ public class AiSuggestionService {
         return d.status() == AiDishStatus.TRUSTED || cuisine.famousRank(d.dish().name(), meal) == 0;
     }
 
+    /** Saved AI dishes worth reusing, without the ones we now have as our own recipe. */
+    private List<AiDishRepository.StoredDish> reusable(List<AiDishRepository.StoredDish> stored, Meal meal) {
+        DishNames.Index<DishDto> ours = DishNames.index(ownDishes());
+        return stored.stream()
+                .filter(d -> !ours.has(d.dish().name()))
+                .filter(d -> MenuHarmony.fitsMeal(d.dish().name(), meal))
+                .filter(d -> reusable(d, meal))
+                .toList();
+    }
+
     /** Fast mood: 30 minutes or less (a little slack). Family: serves 4+. */
     static boolean fitsMood(DishDto dish, Mood mood) {
         if (mood == null) {
@@ -752,8 +768,7 @@ public class AiSuggestionService {
     private List<AiJob.Item> savedForOpen(Meal meal, Mood mood) {
         List<AiDishRepository.StoredDish> stored;
         try {
-            stored = new ArrayList<>(store.findReusable(meal, cuisine.name(), 300).stream()
-                    .filter(d -> reusable(d, meal)).toList());
+            stored = new ArrayList<>(reusable(store.findReusable(meal, cuisine.name(), 300), meal));
         } catch (RuntimeException e) {
             log.warn("Could not read saved AI dishes: {}", e.toString());
             return List.of();
@@ -792,7 +807,7 @@ public class AiSuggestionService {
      */
     private List<AiJob.Item> catalogMatches(Set<String> have, Set<String> staples, Set<String> spices,
                                             Meal meal, Mood mood) {
-        List<DishDto> own = ownDishes();
+        List<DishDto> own = ownDishes().stream().filter(d -> MenuHarmony.fitsMeal(d.name(), meal)).toList();
         Map<String, DishDto> byId = new LinkedHashMap<>();
         own.forEach(d -> byId.put(d.id(), d));
         List<SuggestionRanker.Candidate> candidates = own.stream()
@@ -814,6 +829,7 @@ public class AiSuggestionService {
     private List<AiJob.Item> catalogForOpen(Meal meal, Mood mood) {
         List<DishDto> own = new ArrayList<>(ownDishes().stream()
                 .filter(d -> meal == null || d.meals() == null || d.meals().isEmpty() || d.meals().contains(meal))
+                .filter(d -> MenuHarmony.fitsMeal(d.name(), meal))
                 .filter(d -> fitsMood(d, mood))
                 .toList());
         java.util.Collections.shuffle(own);
@@ -844,7 +860,7 @@ public class AiSuggestionService {
             log.warn("Could not read saved AI dishes: {}", e.toString());
             return List.of();
         }
-        stored = stored.stream().filter(d -> reusable(d, meal)).toList();
+        stored = reusable(stored, meal);
         Map<String, AiDishRepository.StoredDish> byId = new LinkedHashMap<>();
         stored.forEach(d -> byId.put(d.id(), d));
         List<SuggestionRanker.Candidate> candidates = stored.stream()
@@ -880,6 +896,215 @@ public class AiSuggestionService {
         int total = dish.ingredients().size();
         int percent = total == 0 ? 100 : (int) Math.round((total - missing.size()) * 100.0 / total);
         return new SuggestionDto(dish, missing, percent);
+    }
+
+    // ---- Egyptian check ----
+
+    /**
+     * Drops dishes the AI made up from another kitchen ("باستا ألفريدو"). Only names we don't
+     * know are checked: famous ones, ours, and names saved before (whatever their status) pass
+     * at once, so each new name is checked once. A dish that fails is saved as REJECTED with
+     * "not Egyptian", so the admin sees it and can bring it back. When the check can't run,
+     * nothing is dropped.
+     */
+    private List<SuggestionDto> withoutForeign(AiProvider p, List<SuggestionDto> mapped, AiMapperContext ctx,
+                                               int maxTokens) {
+        Map<String, SuggestionDto> unknown = new LinkedHashMap<>();
+        for (SuggestionDto s : mapped) {
+            String name = s.dish().name();
+            if (cuisine.famousRank(name, null) < 2 || ctx.catalog().has(name)) {
+                continue;
+            }
+            unknown.putIfAbsent(AiJob.normalize(name), s);
+        }
+        if (unknown.isEmpty()) {
+            return mapped;
+        }
+        try {
+            unknown.keySet().removeAll(store.savedNameKeys(unknown.keySet()));
+        } catch (RuntimeException e) {
+            log.warn("Could not read saved AI dish names: {}", e.toString());
+            return mapped;
+        }
+        if (unknown.isEmpty()) {
+            return mapped;
+        }
+        Set<String> foreign = notEgyptian(p, unknown.values().stream().map(s -> s.dish().name()).toList(),
+                maxTokens);
+        if (foreign.isEmpty()) {
+            return mapped;
+        }
+        List<SuggestionDto> kept = new ArrayList<>();
+        for (SuggestionDto s : mapped) {
+            if (!foreign.contains(s.dish().name())) {
+                kept.add(s);
+                continue;
+            }
+            try {
+                AiDishRepository.StoredDish stored = store.save(p.id(), cuisine.name(), s.dish());
+                store.markNotEgyptian(stored.id());
+            } catch (RuntimeException e) {
+                log.warn("Could not save AI dish {}: {}", s.dish().name(), e.toString());
+            }
+        }
+        log.info("AI {}: dropped {} dishes that aren't {} home dishes: {}", p.id(), foreign.size(),
+                cuisine.name(), foreign);
+        return kept;
+    }
+
+    /** The names (as given) that the AI says aren't home dishes of our cuisine; empty when unsure. */
+    Set<String> notEgyptian(AiProvider p, List<String> names, int maxTokens) {
+        Map<String, Object> item = Map.of("type", "object",
+                "properties", Map.of("name", Map.of("type", "string"), "home", Map.of("type", "boolean")),
+                "required", List.of("name", "home"));
+        Map<String, Object> schema = Map.of("type", "object",
+                "properties", Map.of("dishes", Map.of("type", "array", "items", item)),
+                "required", List.of("dishes"));
+        String system = "You check dish names for a home-cooking app for " + cuisine.country + ". "
+                + "\"home\" is true when families in " + cuisine.country + " commonly cook this dish at home: "
+                + cuisine.country + "'s own dishes, and dishes from elsewhere that are everyday home food "
+                + "there (e.g. مكرونة بالبشاميل, شاورما فراخ, بانيه). It is false for dishes of other "
+                + "kitchens that are rarely cooked in homes there (e.g. سوشي, باستا ألفريدو, تاكو). "
+                + "When unsure, answer true. Answer JSON only: {\"dishes\":[{\"name\":…,\"home\":…}]}, "
+                + "\"name\" copied exactly from the list.";
+        try {
+            String text = p.chatJson(system, String.join("\n", names), schema, 0.0, Math.min(maxTokens, 800));
+            Set<String> out = new HashSet<>();
+            for (com.fasterxml.jackson.databind.JsonNode n : json.readTree(AiProvider.cleanJson(text)).path("dishes")) {
+                String name = n.path("name").asText("").strip();
+                if (n.path("home").isBoolean() && !n.path("home").asBoolean() && names.contains(name)) {
+                    out.add(name);
+                }
+            }
+            return out;
+        } catch (Exception e) {
+            // Rate limit, bad JSON, timeout: keep the dishes.
+            log.info("AI {}: Egyptian check skipped ({})", p.id(), e.toString());
+            return Set.of();
+        }
+    }
+
+    // ---- A dish by name ----
+
+    /**
+     * A recipe for a dish the user searched for: ours or a saved one when we have it (no AI
+     * call), else one AI service writes it. Uses one of the phone's daily AI requests.
+     */
+    public AiJob startNamed(String name, Meal meal, QuotaGate quota) {
+        purgeOldJobs();
+        String clean = name.strip().replaceAll("\\s+", " ");
+        AiMapperContext ctx = context();
+        DishDto ours = ctx.catalog().find(clean);
+        if (ours != null) {
+            return savedJob(new AiJob.Item(SAVED_ID, TRUSTED_LABEL, rematch(ours, Set.of(), Set.of())), quota);
+        }
+        try {
+            var saved = store.findByNameKey(AiJob.normalize(clean)).filter(d -> d.status().reusable());
+            if (saved.isPresent()) {
+                AiDishRepository.StoredDish d = saved.get();
+                return savedJob(new AiJob.Item(SAVED_ID,
+                        d.status() == AiDishStatus.TRUSTED ? TRUSTED_LABEL : SAVED_LABEL,
+                        rematch(d.dish(), Set.of(), Set.of())), quota);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Could not read saved AI dishes: {}", e.toString());
+        }
+
+        String key = "named|" + DishNames.key(clean) + "|" + meal;
+        Cached hit = cache.get(key);
+        if (hit != null && hit.at().plus(cacheTtl).isAfter(Instant.now())) {
+            AiJob job = AiJob.fromCache(UUID.randomUUID().toString(), hit.value());
+            jobs.put(job.id(), job);
+            remember(job, quota.remaining(), false);
+            return job;
+        }
+
+        ProviderSlot slot = slots.stream().filter(ProviderSlot::tryAcquire).findFirst()
+                .orElseThrow(() -> new AiUnavailableException(BUSY_MESSAGE));
+        Integer remaining;
+        try {
+            remaining = quota.consume();
+        } catch (RuntimeException e) {
+            slot.release();
+            throw e;
+        }
+        AiJob job = new AiJob(UUID.randomUUID().toString(), List.of(slot.provider()));
+        job.onDone(snap -> {
+            if (!snap.results().isEmpty()) {
+                cache.put(key, new Cached(Instant.now(), snap, null));
+            }
+        });
+        jobs.put(job.id(), job);
+        remember(job, remaining, false);
+        String prompt = namedPrompt(clean, meal, ctx.mapper().staples());
+        String seed = Long.toString(Math.abs((key + System.nanoTime()).hashCode()), 36);
+        executor.submit(() -> runNamed(slot, job, ctx, prompt, meal, seed, quota));
+        return job;
+    }
+
+    private AiJob savedJob(AiJob.Item item, QuotaGate quota) {
+        AiJob job = new AiJob(UUID.randomUUID().toString(), List.of());
+        job.addSaved(List.of(item));
+        jobs.put(job.id(), job);
+        remember(job, quota.remaining(), false);
+        return job;
+    }
+
+    private void runNamed(ProviderSlot slot, AiJob job, AiMapperContext ctx, String prompt, Meal meal, String seed,
+                          QuotaGate quota) {
+        AiProvider p = slot.provider();
+        long started = System.currentTimeMillis();
+        try {
+            String answer = p.chatJson(systemPrompt, prompt, AiRecipe.schema(), 0.4, slot.maxTokens());
+            List<AiRecipe.Dish> raw = parse(p, answer);
+            List<SuggestionDto> mapped = ctx.mapper().toSuggestions(raw.stream().limit(1).toList(), new HashSet<>(),
+                    null, meal, seed + "n");
+            // The user asked for this dish by name: no Egyptian check.
+            List<SuggestionDto> list = useCatalogOrSave(p, mapped, ctx, Set.of(), ctx.mapper().staples(),
+                    slot.maxTokens(), false);
+            if (list.isEmpty()) {
+                quota.refund(); // not a dish: don't count it
+            }
+            job.succeeded(p, System.currentTimeMillis() - started, list);
+        } catch (AiRateLimitedException e) {
+            slot.pause(e.retryAfter());
+            quota.refund();
+            job.failed(p, System.currentTimeMillis() - started, e.getMessage());
+        } catch (AiUnavailableException e) {
+            quota.refund();
+            job.failed(p, System.currentTimeMillis() - started, e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("AI {} failed", p.id(), e);
+            quota.refund();
+            job.failed(p, System.currentTimeMillis() - started, p.label() + ": حصلت مشكلة");
+        } finally {
+            slot.release();
+        }
+    }
+
+    String namedPrompt(String name, Meal meal, Set<String> staples) {
+        StringBuilder p = new StringBuilder();
+        p.append("عايز وصفة أكلة اسمها «").append(name).append("».\n");
+        if (meal != null) {
+            p.append("كنت بدوّر على ").append(mealWord(meal)).append(".\n");
+        }
+        p.append("اكتبها زي ما بتتعمل في البيوت ال").append(cuisine.adjective.replace("أكلات ", ""))
+                .append(". لو الاسم مكتوب غلط شوية، صحّحه للاسم المعروف. ")
+                .append("لو ده مش اسم أكلة أصلًا، رجّع قايمة أكلات فاضية.\n");
+        p.append("الأساسيات موجودة دايمًا: ").append(String.join("، ", staples)).append(".\n");
+        p.append("أكلة واحدة بس: اسم، وصف قصير، الوقت الكلي بالدقايق، المستوى، عدد الأفراد، ")
+                .append("المكونات بالكميات، والخطوات (من ٣ لـ ٦ خطوات، كل خطوة جملة قصيرة).");
+        return p.toString();
+    }
+
+    private static String mealWord(Meal meal) {
+        return switch (meal) {
+            case BREAKFAST -> "فطار";
+            case LUNCH -> "غدا";
+            case DINNER -> "عشا";
+            case APPETIZER -> "مقبلات";
+            case DESSERT -> "حلو";
+        };
     }
 
     private void purgeOldJobs() {

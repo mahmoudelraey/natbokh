@@ -17,13 +17,16 @@ import '../swipe/swipe_screen.dart';
 /// "اقتراحات ذكية": new recipes from the local AI model, based on what the
 /// user has. Opening an AI dish uses the same recipe and cook screens.
 class AiScreen extends ConsumerStatefulWidget {
-  const AiScreen({super.key, this.open = false, this.combo = false});
+  const AiScreen({super.key, this.open = false, this.combo = false, this.dish});
 
   /// "اقترح عليّا على طول": no ingredients, the AI chooses for the meal and mood.
   final bool open;
 
   /// "اقترح منيو كامل": full meals of 2–3 dishes (soup + main + side…).
   final bool combo;
+
+  /// The recipe of one dish by name (searched for, not found).
+  final String? dish;
 
   @override
   ConsumerState<AiScreen> createState() => _AiScreenState();
@@ -34,7 +37,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   void initState() {
     super.initState();
     // Start right away; reuses the last answer if nothing changed.
-    Future.microtask(() => ref.read(aiProvider.notifier).fetch(open: widget.open, combo: widget.combo));
+    Future.microtask(() => _refetch());
   }
 
   @override
@@ -78,7 +81,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                           ],
                         ),
                         Text(
-                          widget.combo
+                          widget.dish != null
+                              ? 'وصفة «${widget.dish}»'
+                              : widget.combo
                               ? '${kitchen.meal.label} · ${kitchen.mood.label} · منيو كامل'
                               : widget.open
                               ? '${kitchen.meal.label} · ${kitchen.mood.label} · من غير مكونات'
@@ -96,7 +101,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     // dishes on screen with an error).
                     onTap: ai.status == AiStatus.loading || ai.loadingMore || ai.limitReached
                         ? null
-                        : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open, combo: widget.combo),
+                        : () => _refetch(force: true),
                   ),
                 ],
               ),
@@ -118,7 +123,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (ai.status == AiStatus.done)
+                                if (ai.status == AiStatus.done && widget.dish == null)
                                   _LoadMore(
                                     state: ai,
                                     onTap: () => ref.read(aiProvider.notifier).loadMore(),
@@ -148,7 +153,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                             message: ai.error ?? 'حصلت مشكلة',
                             onRetry: ai.limitReached
                                 ? null
-                                : () => ref.read(aiProvider.notifier).fetch(force: true, open: widget.open, combo: widget.combo),
+                                : () => _refetch(force: true),
                           ),
                         _ => const _Thinking(),
                       },
@@ -162,8 +167,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
 }
 
 extension on _AiScreenState {
-  void _refetch({bool force = false}) =>
-      ref.read(aiProvider.notifier).fetch(force: force, open: widget.open, combo: widget.combo);
+  void _refetch({bool force = false}) => widget.dish != null
+      ? ref.read(aiProvider.notifier).fetchNamed(widget.dish!, force: force)
+      : ref.read(aiProvider.notifier).fetch(force: force, open: widget.open, combo: widget.combo);
 
   Widget _deck(AiState ai) {
     final busy = ai.status == AiStatus.loading || ai.loadingMore || ai.limitReached;
@@ -172,7 +178,9 @@ extension on _AiScreenState {
       key: ValueKey(ai.requestKey),
       feed: [for (final r in ai.results) DishItem(r.match, tag: r.tag)],
       open: ai.open,
-      subtitle: widget.open ? '✨ اقتراحات ذكية · من غير مكونات' : '✨ اقتراحات ذكية بالمكونات اللي اخترتها',
+      subtitle: widget.dish != null
+          ? '✨ وصفة «${widget.dish}»'
+          : widget.open ? '✨ اقتراحات ذكية · من غير مكونات' : '✨ اقتراحات ذكية بالمكونات اللي اخترتها',
       onMealChanged: (_) => _refetch(),
       extraAction: CircleIconButton(
         icon: Icons.refresh_rounded,
@@ -197,7 +205,7 @@ extension on _AiScreenState {
             const SizedBox(height: 24),
             if (ai.status == AiStatus.loading && ai.pending > 0)
               const _StillThinking()
-            else if (ai.status == AiStatus.done)
+            else if (ai.status == AiStatus.done && widget.dish == null)
               _LoadMore(state: ai, onTap: () => ref.read(aiProvider.notifier).loadMore()),
             const SizedBox(height: 8),
             OutlinedButton(

@@ -187,7 +187,7 @@ public final class AiDishMapper {
                     isBlank(d.level()) ? "سهلة" : d.level().trim(),
                     clamp(d.servings(), 1, 20, 4),
                     mood == null ? Set.of() : Set.of(mood),
-                    meal == null ? Set.of() : Set.of(meal),
+                    MenuHarmony.mealsFor(name, meal),
                     colors[0], colors[1], colors[2],
                     null, null,
                     List.copyOf(lines.values()),

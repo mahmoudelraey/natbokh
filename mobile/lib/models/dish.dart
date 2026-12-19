@@ -174,6 +174,7 @@ class Dish {
     this.cardImage,
     this.heroImage,
     this.imageCredit,
+    this.aliases = const [],
   });
 
   final String id;
@@ -203,6 +204,9 @@ class Dish {
   /// Who took the photo when it isn't ours (AI dishes: a Pixabay photographer).
   final ImageCredit? imageCredit;
 
+  /// Other names people use for it (طعمية: فلافل); search finds the dish by them too.
+  final List<String> aliases;
+
   factory Dish.fromJson(Map<String, dynamic> j) => Dish(
         id: j['id'] as String,
         name: j['name'] as String,
@@ -224,6 +228,10 @@ class Dish {
         cardImage: j['cardImage'] as String?,
         heroImage: j['heroImage'] as String?,
         imageCredit: ImageCredit.fromJson(j['imageCredit']),
+        aliases: [
+          for (final a in (j['aliases'] as List? ?? const []))
+            if (a is String && a.trim().isNotEmpty) a,
+        ],
         ingredients: [
           for (final i in (j['ingredients'] as List? ?? const []))
             RecipeIngredient.fromJson(i as Map<String, dynamic>),
@@ -250,6 +258,7 @@ class Dish {
         'cardImage': cardImage,
         'heroImage': heroImage,
         if (imageCredit != null) 'imageCredit': imageCredit!.toJson(),
+        if (aliases.isNotEmpty) 'aliases': aliases,
         'ingredients': [for (final i in ingredients) i.toJson()],
         'steps': [for (final s in steps) s.toJson()],
         'active': true,

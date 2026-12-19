@@ -83,6 +83,8 @@ final class MenuHarmony {
             rule("^(طعميه|فلافل)", Kind.FALAFEL),
             rule("^(جبنه|مش)( |$)|^عيش .*جبنه", Kind.CHEESE),
             rule("^(فطير|فطيره)", Kind.FETEER),
+            // "بطاطس باللحمة" is a main dish, "بطاطس محمرة" a side.
+            rule("^(بطاطس|باذنجان|قرنبيط) .*(لحمه|لحم|فراخ|كفته|مفروم)", Kind.STEW),
             rule("^(بطاطس|باذنجان|قرنبيط|سمبوسك)", Kind.SIDE),
             rule("^(عيش|خبز)", Kind.BREAD));
 
@@ -118,6 +120,61 @@ final class MenuHarmony {
             out.add(Kind.EGGS);
         }
         return out;
+    }
+
+    private static final Set<Kind> APPETIZERS = EnumSet.of(Kind.SOUP, Kind.SALAD, Kind.SIDE);
+
+    /**
+     * Soup, salad, pickles, fries… (مقبلات): served next to a main dish, never the غدا or عشا
+     * on its own.
+     */
+    public static boolean isAppetizer(String name) {
+        return APPETIZERS.containsAll(kinds(name));
+    }
+
+    /** Dishes eaten at عشا, not غدا, in Egyptian homes. */
+    private static final Pattern DINNER_ONLY = Pattern.compile("^مسقعه");
+
+    static boolean isDinnerOnly(String name) {
+        return DINNER_ONLY.matcher(normalize(name)).find();
+    }
+
+    /** A sweet (حلو). */
+    public static boolean isSweet(String name) {
+        return kinds(name).equals(EnumSet.of(Kind.SWEET));
+    }
+
+    /**
+     * Whether a dish with this name belongs in this meal: غدا and عشا are main dishes, so no
+     * soups, salads or sweets on their own (they're under مقبلات and حلو).
+     */
+    public static boolean fitsMeal(String name, sa.natbokh.api.catalog.model.Meal meal) {
+        if (meal == sa.natbokh.api.catalog.model.Meal.LUNCH && isDinnerOnly(name)) {
+            return false;
+        }
+        if (meal != sa.natbokh.api.catalog.model.Meal.LUNCH && meal != sa.natbokh.api.catalog.model.Meal.DINNER) {
+            return true;
+        }
+        return !isAppetizer(name) && !isSweet(name);
+    }
+
+    /**
+     * The meals an AI dish is saved under: a side or a sweet goes under مقبلات or حلو whatever
+     * meal it was suggested for (a menu's salad is not a lunch). Breakfast keeps its sides
+     * (بطاطس محمرة، بابا غنوج are breakfast too).
+     */
+    public static Set<sa.natbokh.api.catalog.model.Meal> mealsFor(String name, sa.natbokh.api.catalog.model.Meal asked) {
+        var appetizer = sa.natbokh.api.catalog.model.Meal.APPETIZER;
+        if (isSweet(name)) {
+            return Set.of(sa.natbokh.api.catalog.model.Meal.DESSERT);
+        }
+        if (isDinnerOnly(name)) {
+            return Set.of(sa.natbokh.api.catalog.model.Meal.DINNER);
+        }
+        if (isAppetizer(name)) {
+            return asked == sa.natbokh.api.catalog.model.Meal.BREAKFAST ? Set.of(asked, appetizer) : Set.of(appetizer);
+        }
+        return asked == null ? Set.of() : Set.of(asked);
     }
 
     /** Rice, salad, soup, bread…: fine to see again in another menu. */

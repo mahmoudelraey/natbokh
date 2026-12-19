@@ -21,8 +21,9 @@ import { DishFilters } from '../../shared/dish-filters';
 import { AiDishListState } from '../../shared/dish-list-state';
 import { DishPager } from '../../shared/dish-pager';
 import { AiDishDialog } from './ai-dish-dialog';
+import { SameAsDialog } from './same-as-dialog';
 
-type Filter = AiDishStatus | 'ALL';
+type Filter = AiDishStatus | 'ALL' | 'IN_CATALOG';
 
 /**
  * Dishes written by the AI. Users who cook one to the end and like it make it
@@ -96,6 +97,18 @@ type Filter = AiDishStatus | 'ALL';
               <span class="swatch" [style.background]="r.dish.cardColor"></span>
               <span>
                 <strong>{{ r.dish.name }}</strong>
+                @if (r.notEgyptian && r.status === 'REJECTED') {
+                  <span
+                    class="tag foreign"
+                    matTooltip="الفحص التلقائي لقاها مش أكلة بيت مصرية فرفضها. لو غلط، رجّعها للقواعد التلقائية أو وثّقها"
+                    >مش مصرية</span
+                  >
+                }
+                @if (r.inCatalog) {
+                  <span class="tag own" matTooltip="عندنا وصفة بنفس الاسم في الأكلات، والتطبيق بيعرض وصفتنا"
+                    >موجودة في الأكلات</span
+                  >
+                }
                 <span class="muted small">
                   {{ r.dish.subtitle }} · {{ r.dish.ingredients.length }} مكون ·
                   {{ r.dish.steps.length }} خطوة
@@ -161,6 +174,7 @@ type Filter = AiDishStatus | 'ALL';
                   <mat-icon>lock_open</mat-icon> رجّعها للقواعد التلقائية
                 </button>
               }
+              <button mat-menu-item (click)="sameAs(r)"><mat-icon>link</mat-icon> دي نفس أكلة…</button>
               <button mat-menu-item (click)="remove(r)"><mat-icon>delete_outline</mat-icon> امسح</button>
             </mat-menu>
           </td>
@@ -200,6 +214,8 @@ type Filter = AiDishStatus | 'ALL';
     .status.pending { background: #fff1c7; color: #6b4e00; }
     .status.trusted { background: var(--brand-lime); color: #0c0c0e; }
     .status.rejected { background: #ffd9cf; color: #8a2a12; }
+    .tag.foreign { margin-inline-start: 8px; background: #ffe7c2; color: #7a4300; }
+    .tag.own { margin-inline-start: 8px; background: #e3ecff; color: #1d3f8a; }
     .status.hidden { background: var(--mat-sys-surface-container-highest); }
     .lock { font-size: 16px; width: 16px; height: 16px; vertical-align: middle; margin-inline-start: 4px; }
     .usage { white-space: nowrap; }
@@ -222,6 +238,7 @@ export class AiDishListPage {
     { value: 'REJECTED', label: 'مرفوضة' },
     { value: 'HIDDEN', label: 'مخفية' },
     { value: 'ALL', label: 'الكل' },
+    { value: 'IN_CATALOG', label: 'موجودة في الأكلات' },
   ];
 
   protected readonly rows = signal<AdminAiDish[]>([]);
@@ -229,15 +246,19 @@ export class AiDishListPage {
   protected readonly state = inject(AiDishListState);
   /** Rows matching the search, meal and mood, in any status. */
   private readonly matching = computed(() => this.rows().filter((r) => this.state.matches(r.dish)));
+  /** AI dishes we already have as our own recipe: only under "موجودة في الأكلات". */
+  private readonly own = computed(() => this.matching().filter((r) => r.inCatalog));
+  private readonly others = computed(() => this.matching().filter((r) => !r.inCatalog));
   protected readonly filtered = computed(() => {
     const status = this.state.status();
-    return status === 'ALL' ? this.matching() : this.matching().filter((r) => r.status === status);
+    if (status === 'IN_CATALOG') return this.own();
+    return status === 'ALL' ? this.others() : this.others().filter((r) => r.status === status);
   });
   protected readonly paged = computed(() => this.state.slice(this.filtered()));
   /** Counts follow the search and filters, so the tabs show where the matches are. */
   protected readonly counts = computed(() => {
-    const c: Record<string, number> = { ALL: this.matching().length };
-    for (const r of this.matching()) c[r.status] = (c[r.status] ?? 0) + 1;
+    const c: Record<string, number> = { ALL: this.others().length, IN_CATALOG: this.own().length };
+    for (const r of this.others()) c[r.status] = (c[r.status] ?? 0) + 1;
     return c;
   });
 
@@ -310,4 +331,28 @@ export class AiDishListPage {
         });
       });
   }
+
+  /** "دي نفس أكلة…": link it to one of our dishes, then show it as hidden. */
+  protected sameAs(row: AdminAiDish): void {
+    this.dialog
+      .open(SameAsDialog, { data: { dish: row }, width: '520px' })
+      .afterClosed()
+      .subscribe((dishId?: string) => {
+        if (!dishId) return;
+        this.api.sameAsAiDish(row.id, dishId).subscribe({
+          next: () => {
+            this.rows.update((list) =>
+              list.map((r) =>
+                r.id === row.id ? { ...r, status: 'HIDDEN' as AiDishStatus, adminLocked: true, inCatalog: true } : r,
+              ),
+            );
+            this.snack.open(`«${row.dish.name}» بقت اسم تاني للأكلة، والتطبيق هيعرض وصفتنا`, undefined, {
+              duration: 3500,
+            });
+          },
+          error: (e: unknown) => this.snack.open(errorMessage(e), 'تمام', { duration: 5000 }),
+        });
+      });
+  }
+
 }

@@ -4,16 +4,21 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
 import '../../data/catalog.dart';
+import '../../data/dish_search.dart';
 import '../../models/dish.dart';
 import '../../state/menu_state.dart';
 import '../../utils/arabic.dart';
+import '../../widgets/ask_ai.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
 
 /// "كل الأكلات": every dish we have, to browse and pick from. Tap a photo for
 /// the recipe, or + to add the dish to "منيو النهارده".
 class DishesScreen extends ConsumerStatefulWidget {
-  const DishesScreen({super.key});
+  const DishesScreen({super.key, this.query = ''});
+
+  /// Search to start with (from Home's "شوف كل النتايج").
+  final String query;
 
   @override
   ConsumerState<DishesScreen> createState() => _DishesScreenState();
@@ -25,6 +30,12 @@ class _DishesScreenState extends ConsumerState<DishesScreen> {
   /// Null = all.
   Meal? _meal;
   Mood? _mood;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.text = widget.query;
+  }
 
   @override
   void dispose() {
@@ -45,24 +56,19 @@ class _DishesScreenState extends ConsumerState<DishesScreen> {
         _ => '${arNum(n)} أكلة',
       };
 
-  bool _shows(Dish d) =>
-      (_meal == null || d.meals.contains(_meal)) &&
-      (_mood == null || d.moods.contains(_mood)) &&
-      (arMatches(d.name, _search.text) || d.ingredients.any((i) => arMatches(i.name, _search.text)));
+  bool _fits(Dish d) => (_meal == null || d.meals.contains(_meal)) && (_mood == null || d.moods.contains(_mood));
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final all = ref.watch(catalogProvider).dishes;
+    final catalog = ref.watch(catalogProvider);
+    final all = catalog.dishes;
     final menu = ref.watch(menuProvider);
     final query = _search.text.trim();
-    final shown = all.where(_shows).toList();
-    // Dishes with the word in their name before those that only use it as an ingredient.
-    if (query.isNotEmpty) {
-      final byName = shown.where((d) => arMatches(d.name, query)).toList();
-      final byIngredient = shown.where((d) => !arMatches(d.name, query));
-      shown.replaceRange(0, shown.length, [...byName, ...byIngredient]);
-    }
+    // By name first, then dishes cooked with it ("فراخ"); forgiving small typos.
+    final shown = query.isEmpty ? all.where(_fits).toList() : searchDishes(all.where(_fits), query, catalog);
+    // Nothing by this name at all (not just the filters): offer to ask the AI.
+    final unknown = query.isNotEmpty && shown.isEmpty && searchDishes(all, query, catalog).isEmpty;
 
     return Scaffold(
       body: SafeArea(
@@ -138,7 +144,13 @@ class _DishesScreenState extends ConsumerState<DishesScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('مفيش أكلات بالاختيارات دي', style: TextStyle(fontSize: 16, color: p.muted)),
+                          if (unknown)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 24),
+                              child: AskAiForDish(query: query),
+                            )
+                          else
+                            Text('مفيش أكلات بالاختيارات دي', style: TextStyle(fontSize: 16, color: p.muted)),
                           const SizedBox(height: 10),
                           TextButton(onPressed: _clear, child: const Text('وريني كل الأكلات')),
                         ],

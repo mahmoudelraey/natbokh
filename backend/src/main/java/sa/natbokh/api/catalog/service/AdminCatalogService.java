@@ -275,6 +275,38 @@ public class AdminCatalogService {
         dish.setActive(req.active());
         dish.replaceMoods(req.moods() == null ? Set.of() : req.moods());
         dish.replaceMeals(req.meals());
+        if (req.aliases() != null) {
+            dish.replaceAliases(cleanAliases(req.name(), req.aliases()));
+        }
+    }
+
+    /**
+     * Adds another name to one of our dishes ("دي نفس أكلة…" on an AI dish). Nothing changes when
+     * the dish already has it (spelling ignored).
+     */
+    public DishDto addAlias(String dishId, String alias) {
+        Dish dish = findDish(dishId);
+        java.util.List<String> all = new java.util.ArrayList<>(dish.getAliases());
+        all.add(alias);
+        dish.replaceAliases(cleanAliases(dish.getName(), all));
+        return CatalogService.toDto(dish);
+    }
+
+    /** Trimmed, no blanks, no duplicates (spelling ignored), and not the dish's own name. */
+    static java.util.List<String> cleanAliases(String name, java.util.Collection<String> aliases) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sa.natbokh.api.common.text.DishNames.key(name));
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String a : aliases) {
+            String clean = a == null ? "" : a.strip().replaceAll("\\s+", " ");
+            if (clean.length() > 120) {
+                clean = clean.substring(0, 120).strip();
+            }
+            if (!clean.isEmpty() && seen.add(sa.natbokh.api.common.text.DishNames.key(clean))) {
+                out.add(clean);
+            }
+        }
+        return out;
     }
 
     /** Resolves ingredient names and adds recipe lines + steps in order. */

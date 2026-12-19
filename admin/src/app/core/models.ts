@@ -64,6 +64,8 @@ export interface Dish {
   ingredients: DishIngredient[];
   steps: CookStep[];
   active: boolean;
+  /** Other names people use for it (طعمية: فلافل): search and AI dishes find it by them too. */
+  aliases?: string[];
 }
 
 /** Body of POST/PUT /api/v1/admin/dishes */
@@ -156,6 +158,19 @@ export interface AdminAiDish {
   dislikes: number;
   createdAt: string;
   dish: Dish;
+  /** One of our own dishes has the same name: the app shows ours instead. */
+  inCatalog: boolean;
+  /** The automatic check found it isn't an Egyptian home dish (so it was rejected). */
+  notEgyptian: boolean;
+}
+
+/** A search in the app that found nothing (its words only), most searched first. */
+export interface SearchMiss {
+  key: string;
+  query: string;
+  times: number;
+  firstAt: string;
+  lastAt: string;
 }
 
 // ---- الإعدادات (settings stored in the database) ----

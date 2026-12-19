@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../data/catalog.dart';
 import '../../data/categories.dart';
+import '../../data/dish_search.dart';
 import '../../data/meal_ingredients.dart';
 import '../../models/dish.dart';
 import '../../services/api_client.dart';
@@ -13,6 +14,7 @@ import '../../state/kitchen_state.dart';
 import '../../state/menu_state.dart';
 import '../../state/trending_state.dart';
 import '../../utils/arabic.dart';
+import '../../widgets/ask_ai.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dish_image.dart';
@@ -872,18 +874,9 @@ class _SearchBox extends StatelessWidget {
     final matches = query.isEmpty
         ? const <String>[]
         : catalog.chips.where((i) => arMatches(i, query) || viaSynonym.contains(i)).toList();
-    // Dishes by name too ("كشري", "مكرونة"), names starting with the words first.
-    final dishes = query.isEmpty
-        ? const <Dish>[]
-        : (catalog.dishes.where((d) => arMatches(d.name, query)).toList()
-              ..sort((a, b) {
-                final q = normalizeAr(query);
-                final sa = normalizeAr(a.name).startsWith(q) ? 0 : 1;
-                final sb = normalizeAr(b.name).startsWith(q) ? 0 : 1;
-                return sa != sb ? sa - sb : a.name.length - b.name.length;
-              }))
-            .take(6)
-            .toList();
+    // Dishes by name ("كشري") or by what they're cooked with ("فراخ"), best first.
+    final found = query.isEmpty ? const <Dish>[] : searchDishes(catalog.dishes, query, catalog);
+    final dishes = found.take(6).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -914,7 +907,7 @@ class _SearchBox extends StatelessWidget {
         if (query.isNotEmpty) ...[
           const SizedBox(height: 12),
           if (matches.isEmpty && dishes.isEmpty)
-            const SectionLabel('مفيش مكون ولا أكلة بالاسم ده')
+            AskAiForDish(query: query, message: 'مفيش مكون ولا أكلة بالاسم ده عندنا')
           else if (matches.isNotEmpty)
             Wrap(
               spacing: 8,
@@ -932,9 +925,15 @@ class _SearchBox extends StatelessWidget {
             ),
           if (dishes.isNotEmpty) ...[
             const SizedBox(height: 14),
-            const SectionLabel('أكلات بالاسم ده'),
+            const SectionLabel('أكلات مناسبة'),
             const SizedBox(height: 8),
             for (final d in dishes) _DishResult(dish: d),
+            if (found.length > dishes.length)
+              TextButton.icon(
+                icon: const Icon(Icons.grid_view_rounded),
+                label: Text('شوف كل النتايج (${arNum(found.length)})'),
+                onPressed: () => context.push('/dishes?q=${Uri.encodeQueryComponent(query.trim())}'),
+              ),
           ],
         ],
       ],

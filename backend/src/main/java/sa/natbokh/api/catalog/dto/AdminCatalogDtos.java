@@ -97,7 +97,9 @@ public final class AdminCatalogDtos {
             @Size(max = 255) @Pattern(regexp = IMAGE, message = "عنوان الصورة مش صحيح") String heroImage,
             boolean active,
             @NotEmpty @Size(max = 40) List<@Valid IngredientLine> ingredients,
-            @NotEmpty @Size(max = 40) List<@Valid StepLine> steps) {
+            @NotEmpty @Size(max = 40) List<@Valid StepLine> steps,
+            /** Other names (طعمية: فلافل); null keeps them as they are. */
+            @Size(max = 30) List<@Size(max = 120) String> aliases) {
     }
 
     public record ActiveRequest(boolean active) {

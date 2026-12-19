@@ -144,16 +144,39 @@ class AiNotifier extends Notifier<AiState> {
         remaining: state.remaining,
         limitReached: state.limitReached);
     final api = ref.read(apiClientProvider);
-    final started = DateTime.now();
+    await _follow(gen, key, open, combo, () => api.startAiJob(
+          ingredients: open ? const <String>{} : kitchen.selected,
+          mood: kitchen.mood,
+          meal: kitchen.meal,
+          fresh: force,
+          combo: combo,
+        ));
+  }
 
+  /// A recipe for one dish by name ("اسأل الذكاء الاصطناعي عن «كشك»"): ours when we
+  /// have it, else one AI service writes it.
+  Future<void> fetchNamed(String name, {bool force = false}) async {
+    final meal = ref.read(kitchenProvider).meal;
+    final key = 'named|${normalizeAr(name)}';
+    if (!force && state.requestKey == key && state.status != AiStatus.error && state.status != AiStatus.idle) return;
+    final gen = ++_generation;
+    // "open": every ingredient is something to buy, not "missing".
+    state = AiState(
+        status: AiStatus.loading,
+        requestKey: key,
+        open: true,
+        remaining: state.remaining,
+        limitReached: state.limitReached);
+    final api = ref.read(apiClientProvider);
+    await _follow(gen, key, true, false, () => api.startNamedAiJob(name: name, meal: meal));
+  }
+
+  /// Starts a job with [start], then shows each answer as it arrives until it's done.
+  Future<void> _follow(int gen, String key, bool open, bool combo, Future<AiJobSnapshot> Function() start) async {
+    final api = ref.read(apiClientProvider);
+    final started = DateTime.now();
     try {
-      var snap = await api.startAiJob(
-        ingredients: open ? const <String>{} : kitchen.selected,
-        mood: kitchen.mood,
-        meal: kitchen.meal,
-        fresh: force,
-        combo: combo,
-      );
+      var snap = await start();
       while (true) {
         if (gen != _generation) return; // a newer request took over
         _apply(snap, key, open, combo);
@@ -265,8 +288,15 @@ class AiNotifier extends Notifier<AiState> {
     // Services answer at different times; keep the dish that uses most of what
     // the user picked on top (stable: ties keep the order they arrived in).
     final arrived = [for (final item in snap.results) _resultOf(item)];
+    // Our own and saved recipes (shown first, right away) stay on top: AI dishes join
+    // under them, so the list doesn't jump while it's being read.
+    int ours(AiResult r) => r.tag == null ? 1 : 0;
     final indexed = [for (var i = 0; i < arrived.length; i++) (i: i, r: arrived[i], s: score(arrived[i]))]
-      ..sort((a, b) => b.s != a.s ? b.s.compareTo(a.s) : a.i.compareTo(b.i));
+      ..sort((a, b) => ours(a.r) != ours(b.r)
+          ? ours(a.r) - ours(b.r)
+          : b.s != a.s
+              ? b.s.compareTo(a.s)
+              : a.i.compareTo(b.i));
     final results = [for (final e in indexed) e.r];
     final remaining = snap.remaining ?? state.remaining;
     final limitReached = snap.limitReached || (remaining != null && remaining <= 0);

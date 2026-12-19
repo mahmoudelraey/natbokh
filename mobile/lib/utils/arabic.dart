@@ -42,13 +42,57 @@ String normalizeAr(String s) => s
     .trim()
     .toLowerCase();
 
-/// Does [query] match [text]? Ignores spelling differences and a leading "ال"
-/// on each word ("الجبنة" finds "جبنة").
+/// Does [query] match [text]? Ignores spelling differences, a leading "ال" on any
+/// word ("الجبنة" finds "جبنة"), the order of the words, and one wrong letter in
+/// words of 4 letters or more ("مصقعة" and "مسقعه" find "مسقعة").
 bool arMatches(String text, String query) {
   final q = normalizeAr(query);
   if (q.isEmpty) return true;
   final t = normalizeAr(text);
   if (t.contains(q)) return true;
-  final withoutAl = q.split(' ').map((w) => w.startsWith('ال') && w.length > 3 ? w.substring(2) : w).join(' ');
-  return withoutAl != q && t.contains(withoutAl);
+  final typed = _words(q);
+  final words = _words(t);
+  return typed.isNotEmpty && typed.every((w) => words.any((x) => _wordMatches(x, w)));
+}
+
+/// Words without a leading "ال" or "بال" ("بالفراخ" is فراخ; short words stay as they are).
+List<String> _words(String normalized) => [
+      for (final w in normalized.split(' '))
+        if (w.isNotEmpty)
+          w.startsWith('بال') && w.length > 4
+              ? w.substring(3)
+              : w.startsWith('ال') && w.length > 3
+                  ? w.substring(2)
+                  : w
+    ];
+
+/// [typed] is [word] or its start (still typing), allowing one wrong letter from 4 letters on.
+bool _wordMatches(String word, String typed) {
+  if (word.startsWith(typed)) return true;
+  if (typed.length < 4) return false;
+  return _withinOne(word, typed) ||
+      (word.length > typed.length && _withinOne(word.substring(0, typed.length), typed));
+}
+
+/// At most one letter added, removed or changed.
+bool _withinOne(String a, String b) {
+  if ((a.length - b.length).abs() > 1) return false;
+  var i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] == b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) {
+      i++;
+    } else if (b.length > a.length) {
+      j++;
+    } else {
+      i++;
+      j++;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
 }

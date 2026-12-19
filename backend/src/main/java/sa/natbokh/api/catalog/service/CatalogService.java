@@ -19,6 +19,7 @@ import sa.natbokh.api.catalog.model.Ingredient;
 import sa.natbokh.api.catalog.repository.DishRepository;
 import sa.natbokh.api.catalog.repository.IngredientRepository;
 import sa.natbokh.api.common.exception.NotFoundException;
+import sa.natbokh.api.common.text.DishNames;
 import sa.natbokh.api.images.repository.CategoryImageRepository;
 import sa.natbokh.api.photos.service.DishPhotoLibrary;
 
@@ -76,9 +77,9 @@ public class CatalogService {
     public List<DishDto> listDishes() {
         List<DishDto> out = new ArrayList<>(ownDishes());
         // An AI dish with the same name as one of ours (e.g. an old AI "ملوخية") isn't shown twice.
-        Set<String> ours = out.stream().map(d -> AiJob.normalize(d.name())).collect(Collectors.toSet());
+        DishNames.Index<DishDto> ours = DishNames.index(ownDishes());
         trustedAiDishes().stream()
-                .filter(d -> !ours.contains(AiJob.normalize(d.name())))
+                .filter(d -> !ours.has(d.name()))
                 .forEach(out::add);
         return out;
     }
@@ -138,7 +139,10 @@ public class CatalogService {
                 d.getHeroImage(),
                 d.getIngredients().stream().map(CatalogService::toDto).toList(),
                 d.getSteps().stream().map(CatalogService::toDto).toList(),
-                d.isActive());
+                d.isActive(),
+                null,
+                null,
+                d.getAliases().stream().sorted().toList());
     }
 
     static DishIngredientDto toDto(DishIngredient di) {

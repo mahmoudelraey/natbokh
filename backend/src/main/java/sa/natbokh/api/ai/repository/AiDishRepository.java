@@ -6,8 +6,10 @@ import sa.natbokh.api.catalog.dto.CatalogDtos.ImageCredit;
 import sa.natbokh.api.catalog.model.Meal;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Where AI dishes and their feedback are kept (Postgres in the app, in-memory in tests). */
 public interface AiDishRepository {
@@ -23,7 +25,8 @@ public interface AiDishRepository {
     }
 
     record AdminRow(String id, String provider, AiDishStatus status, boolean adminLocked, int timesSuggested,
-                    int completions, int likes, int dislikes, Instant createdAt, DishDto dish) {
+                    int completions, int likes, int dislikes, Instant createdAt, DishDto dish,
+                    boolean notEgyptian) {
     }
 
     /**
@@ -39,6 +42,18 @@ public interface AiDishRepository {
     List<DishDto> findTrusted();
 
     Optional<StoredDish> find(String id);
+
+    /** The saved dish with this normalized name ({@code AiJob.normalize}), any status. */
+    Optional<StoredDish> findByNameKey(String nameKey);
+
+    /** Which of these normalized names are already saved (any status). */
+    Set<String> savedNameKeys(Collection<String> nameKeys);
+
+    /**
+     * The automatic check found it isn't an Egyptian home dish: REJECTED, so it isn't shown,
+     * unless the admin chose its status.
+     */
+    void markNotEgyptian(String id);
 
     /** Upserts one device's feedback and recounts the dish's counters. */
     Counts recordFeedback(String dishId, String deviceId, boolean completed, int seconds, boolean valid,

@@ -83,6 +83,8 @@ export class DishEditorPage implements OnInit {
   protected readonly form = this.fb.group({
     name: ['', [Validators.required, Validators.maxLength(120)]],
     subtitle: ['', Validators.maxLength(160)],
+    /** Other names, separated by "،" or ",". */
+    aliases: [''],
     minutes: [30, [Validators.required, Validators.min(1), Validators.max(1440)]],
     level: ['سهلة', Validators.required],
     baseServings: [4, [Validators.required, Validators.min(1), Validators.max(50)]],
@@ -200,6 +202,7 @@ export class DishEditorPage implements OnInit {
     this.form.patchValue({
       name: d.name,
       subtitle: d.subtitle ?? '',
+      aliases: (d.aliases ?? []).join('، '),
       minutes: d.minutes,
       level: d.level,
       baseServings: d.baseServings,
@@ -230,6 +233,10 @@ export class DishEditorPage implements OnInit {
       ...(this.isNew() ? {} : { id: this.id()! }),
       name: v.name.trim(),
       subtitle: v.subtitle.trim(),
+      aliases: v.aliases
+        .split(/[،,]/)
+        .map((a) => a.trim())
+        .filter(Boolean),
       minutes: Number(v.minutes),
       level: v.level,
       baseServings: Number(v.baseServings),

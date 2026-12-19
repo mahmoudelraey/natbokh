@@ -122,6 +122,7 @@ export class Shell {
     { link: '/dishes', icon: 'restaurant_menu', label: 'الأكلات' },
     { link: '/ai-dishes', icon: 'auto_awesome', label: 'أكلات الذكاء الاصطناعي' },
     { link: '/ingredients', icon: 'egg_alt', label: 'المكونات' },
+    { link: '/searches', icon: 'manage_search', label: 'اللي الناس دوّرت عليه' },
     { link: '/ratings', icon: 'reviews', label: 'التقييمات' },
     { link: '/settings', icon: 'settings', label: 'الإعدادات' },
   ];

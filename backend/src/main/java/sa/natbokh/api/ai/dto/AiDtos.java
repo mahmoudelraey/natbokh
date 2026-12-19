@@ -43,7 +43,20 @@ public final class AiDtos {
             int likes,
             int dislikes,
             Instant createdAt,
-            DishDto dish) {
+            DishDto dish,
+            /** One of our own dishes has the same name (the app shows ours instead). */
+            boolean inCatalog,
+            /** The automatic check found it isn't an Egyptian home dish (so it was rejected). */
+            boolean notEgyptian) {
+    }
+
+    /**
+     * Body of POST /api/v1/ai/named-jobs: a recipe for a dish the user searched for and we don't have.
+     * {@code meal}: the meal type chosen on Home (optional).
+     */
+    public record NamedJobRequest(@jakarta.validation.constraints.NotBlank
+                                  @jakarta.validation.constraints.Size(max = 60) String name,
+                                  sa.natbokh.api.catalog.model.Meal meal) {
     }
 
     public record AiDishStatusRequest(@NotNull AiDishStatus status) {

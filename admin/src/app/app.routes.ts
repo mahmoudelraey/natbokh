@@ -41,6 +41,11 @@ export const routes: Routes = [
         title: 'أكلات الذكاء الاصطناعي · نطبخ إيه',
       },
       {
+        path: 'searches',
+        loadComponent: () => import('./pages/searches/search-miss-list').then((m) => m.SearchMissListPage),
+        title: 'اللي الناس دوّرت عليه · نطبخ إيه',
+      },
+      {
         path: 'ratings',
         loadComponent: () => import('./pages/ratings/rating-list').then((m) => m.RatingListPage),
         title: 'التقييمات · نطبخ إيه',

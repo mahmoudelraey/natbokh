@@ -174,6 +174,51 @@ class ApiClient {
     return AiJobSnapshot.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
   }
 
+  /// A recipe for a dish the user searched for and we don't have (same answer as [startAiJob]).
+  Future<AiJobSnapshot> startNamedAiJob({required String name, Meal? meal}) async {
+    final device = await deviceId();
+    final http.Response res;
+    try {
+      res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/v1/ai/named-jobs'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Device-Id': device,
+            },
+            body: jsonEncode({'name': name, if (meal != null) 'meal': meal.name.toUpperCase()}),
+          )
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw ApiException('مش قادرين نوصل للسيرفر');
+    }
+    if (res.statusCode == 429) {
+      String message = 'خلصت اقتراحات الذكاء الاصطناعي بتاعة النهارده، ارجع بكرة ✨';
+      try {
+        final detail = (jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>)['detail'];
+        if (detail is String && detail.isNotEmpty) message = detail;
+      } catch (_) {}
+      throw AiLimitException(message);
+    }
+    return AiJobSnapshot.fromJson(_jsonOrThrow(res) as Map<String, dynamic>);
+  }
+
+  /// A search that found nothing (its words only), so the admin knows what people look for.
+  Future<void> reportSearchMiss(String query) async {
+    try {
+      await _client
+          .post(
+            Uri.parse('$baseUrl/api/v1/search-misses'),
+            headers: {'Content-Type': 'application/json; charset=utf-8'},
+            body: jsonEncode({'query': query}),
+          )
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Offline or old backend: not important.
+    }
+  }
+
   /// Latest state of an AI job (poll this until `done`).
   Future<AiJobSnapshot> fetchAiJob(String id) async {
     final http.Response res;

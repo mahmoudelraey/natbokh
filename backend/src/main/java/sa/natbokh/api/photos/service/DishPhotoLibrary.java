@@ -124,7 +124,7 @@ public class DishPhotoLibrary {
         return find(d.name(), d.nameEn())
                 .map(a -> new DishDto(d.id(), d.name(), d.subtitle(), d.minutes(), d.level(), d.baseServings(),
                         d.moods(), d.meals(), d.cardColor(), d.baseColor(), d.toppingColor(), a, a,
-                        d.ingredients(), d.steps(), d.active(), d.nameEn(), null))
+                        d.ingredients(), d.steps(), d.active(), d.nameEn(), null, d.aliases()))
                 .orElse(d);
     }
 

@@ -50,7 +50,22 @@ public final class CatalogDtos {
             List<CookStepDto> steps,
             boolean active,
             String nameEn,
-            ImageCredit imageCredit) {
+            ImageCredit imageCredit,
+            /** Other names of our dish (طعمية: فلافل); empty for AI dishes. */
+            List<String> aliases) {
+
+        public DishDto {
+            aliases = aliases == null ? List.of() : List.copyOf(aliases);
+        }
+
+        /** AI dishes: no other names. */
+        public DishDto(String id, String name, String subtitle, int minutes, String level, int baseServings,
+                       Set<Mood> moods, Set<Meal> meals, String cardColor, String baseColor, String toppingColor,
+                       String cardImage, String heroImage, List<DishIngredientDto> ingredients,
+                       List<CookStepDto> steps, boolean active, String nameEn, ImageCredit imageCredit) {
+            this(id, name, subtitle, minutes, level, baseServings, moods, meals, cardColor, baseColor,
+                    toppingColor, cardImage, heroImage, ingredients, steps, active, nameEn, imageCredit, List.of());
+        }
 
         /** Catalog dishes: no English name, photos are our own. */
         public DishDto(String id, String name, String subtitle, int minutes, String level, int baseServings,
@@ -58,7 +73,7 @@ public final class CatalogDtos {
                        String cardImage, String heroImage, List<DishIngredientDto> ingredients,
                        List<CookStepDto> steps, boolean active) {
             this(id, name, subtitle, minutes, level, baseServings, moods, meals, cardColor, baseColor,
-                    toppingColor, cardImage, heroImage, ingredients, steps, active, null, null);
+                    toppingColor, cardImage, heroImage, ingredients, steps, active, null, null, List.of());
         }
     }
 
