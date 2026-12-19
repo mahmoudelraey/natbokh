@@ -38,6 +38,7 @@ class DishCardImage extends StatelessWidget {
         height: size,
         fit: BoxFit.contain,
         fallback: fallback,
+        borderRadius: BorderRadius.circular(size),
       ),
     );
   }
