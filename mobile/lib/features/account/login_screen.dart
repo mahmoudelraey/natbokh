@@ -96,7 +96,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             Text(
               GoogleAuth.supported
                   ? 'أول مرة؟ هنعملك حساب على طول. بناخد اسمك وإيميلك بس، ومش بننشر أي حاجة.'
-                  : 'الدخول بجوجل متاح من تطبيق الموبايل بس.',
+                  : GoogleAuth.missingClientId
+                      ? 'الدخول بجوجل مش شغال في النسخة دي من التطبيق. نزّل آخر نسخة.'
+                      : 'الدخول بجوجل متاح من تطبيق الموبايل بس.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, height: 1.5, color: p.subtle),
             ),

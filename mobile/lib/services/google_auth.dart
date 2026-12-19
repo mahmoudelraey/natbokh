@@ -15,6 +15,11 @@ const kGoogleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
 class GoogleAuth {
   GoogleAuth._();
 
+  /// An Android build made without GOOGLE_SERVER_CLIENT_ID: the button is off because of the
+  /// build, not the phone.
+  static bool get missingClientId =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android && kGoogleServerClientId.isEmpty;
+
   /// Android only for now (iOS needs its own client id in Info.plist; web is for development).
   static bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android && kGoogleServerClientId.isNotEmpty;
