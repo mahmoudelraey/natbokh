@@ -43,7 +43,7 @@ public class JdbcUserRepository implements UserRepository {
                        name = COALESCE(app_user.name, EXCLUDED.name),
                        photo_url = COALESCE(EXCLUDED.photo_url, app_user.photo_url),
                        last_login = now()
-                RETURNING """ + COLUMNS, USER, g.sub(), g.email(), g.name(), g.photoUrl());
+                RETURNING """ + " " + COLUMNS, USER, g.sub(), g.email(), g.name(), g.photoUrl());
     }
 
     @Override
@@ -60,7 +60,7 @@ public class JdbcUserRepository implements UserRepository {
                        name = COALESCE(name, cast(? as varchar)),
                        photo_url = cast(? as varchar), last_login = now()
                  WHERE id = ?
-                RETURNING """ + COLUMNS, USER, g.sub(), g.email(), g.name(), g.photoUrl(), userId);
+                RETURNING """ + " " + COLUMNS, USER, g.sub(), g.email(), g.name(), g.photoUrl(), userId);
     }
 
     @Override
