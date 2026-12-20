@@ -264,7 +264,11 @@ class ApiClient {
   dynamic _jsonOrThrow(http.Response res) {
     final body = utf8.decode(res.bodyBytes);
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      String message = 'المساعد الذكي مش متاح دلوقتي';
+      // Without the server's own words: say what failed, with the error number, so a
+      // problem in (say) "أكلاتي" doesn't look like the AI is down.
+      final path = res.request?.url.path ?? '';
+      final what = path.contains('/ai/') ? 'المساعد الذكي مش متاح دلوقتي' : 'حصلت مشكلة في السيرفر';
+      String message = '$what (${res.statusCode}${path.isEmpty ? '' : ' · $path'})';
       try {
         final detail = (jsonDecode(body) as Map<String, dynamic>)['detail'];
         if (detail is String && detail.isNotEmpty) message = detail;
