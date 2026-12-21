@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import 'api_client.dart';
@@ -47,12 +48,12 @@ class GoogleAuth {
       if (e.code == GoogleSignInExceptionCode.canceled && !_refusedByGoogle(e, started)) {
         return null; // the user closed the account list
       }
-      throw ApiException(_explain(e.code.name, e.description));
+      throw ApiException(_explain(e.code.name, e.description, await _appSha1()));
     } on ApiException {
       rethrow;
     } catch (e) {
       debugPrint('Google sign-in failed: $e');
-      throw ApiException(_explain('error', e.toString()));
+      throw ApiException(_explain('error', e.toString(), await _appSha1()));
     }
   }
 
@@ -69,7 +70,20 @@ class GoogleAuth {
         text.contains('no credential');
   }
 
-  static String _explain(String code, String? description) {
+  static const _signature = MethodChannel('natbokh/app_signature');
+
+  /// The SHA-1 of the key this installed copy is signed with (MainActivity.kt). Google login
+  /// only works when an Android client in Google Cloud has the same one.
+  static Future<String> _appSha1() async {
+    try {
+      final list = await _signature.invokeListMethod<String>('sha1');
+      return (list == null || list.isEmpty) ? '?' : list.join(' / ');
+    } catch (_) {
+      return '?';
+    }
+  }
+
+  static String _explain(String code, String? description, String appSha1) {
     final hint = switch (code) {
       'clientConfigurationError' || 'providerConfigurationError' =>
         'غالبًا الـ Android client في Google Cloud ناقص أو الـ SHA-1 بتاعه غلط.',
@@ -81,7 +95,7 @@ class GoogleAuth {
     };
     final details = (description == null || description.trim().isEmpty) ? '' : '\n${description.trim()}';
     final id = kGoogleServerClientId.length > 16 ? '${kGoogleServerClientId.substring(0, 16)}…' : kGoogleServerClientId;
-    return 'مقدرناش ندخل بجوجل. $hint\n(Google: $code$details · client $id)';
+    return 'مقدرناش ندخل بجوجل. $hint\n(Google: $code$details · client $id)\nSHA-1 بتاع النسخة دي:\n$appSha1';
   }
 
   /// Forgets the picked account, so the next login asks which one again.
