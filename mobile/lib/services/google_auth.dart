@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import 'api_client.dart';
@@ -32,8 +31,8 @@ class GoogleAuth {
 
   /// Shows Google's account picker. Null when the user closed it.
   ///
-  /// When Google refuses (wrong SHA-1, missing Android client, …) the error says why: Google's
-  /// own code and text, so the setup can be fixed from what the screen shows.
+  /// When Google refuses (wrong SHA-1, missing Android client, …) the user sees a simple
+  /// message with a short code; Google's own text goes to the phone's log.
   static Future<String?> idToken() async {
     if (!supported) throw ApiException('الدخول بجوجل متاح من تطبيق الموبايل بس');
     final started = DateTime.now();
@@ -48,12 +47,12 @@ class GoogleAuth {
       if (e.code == GoogleSignInExceptionCode.canceled && !_refusedByGoogle(e, started)) {
         return null; // the user closed the account list
       }
-      throw ApiException(_explain(e.code.name, e.description, await _appSha1()));
+      throw ApiException(_explain(e.code.name, e.description));
     } on ApiException {
       rethrow;
     } catch (e) {
       debugPrint('Google sign-in failed: $e');
-      throw ApiException(_explain('error', e.toString(), await _appSha1()));
+      throw ApiException(_explain('error', e.toString()));
     }
   }
 
@@ -70,32 +69,16 @@ class GoogleAuth {
         text.contains('no credential');
   }
 
-  static const _signature = MethodChannel('natbokh/app_signature');
-
-  /// The SHA-1 of the key this installed copy is signed with (MainActivity.kt). Google login
-  /// only works when an Android client in Google Cloud has the same one.
-  static Future<String> _appSha1() async {
-    try {
-      final list = await _signature.invokeListMethod<String>('sha1');
-      return (list == null || list.isEmpty) ? '?' : list.join(' / ');
-    } catch (_) {
-      return '?';
-    }
-  }
-
-  static String _explain(String code, String? description, String appSha1) {
+  /// What the user reads. The short code (Google's number, like 16, or its error name) is
+  /// enough to tell a setup problem from a phone or network one in a screenshot.
+  static String _explain(String code, String? description) {
+    final number = RegExp(r'\[(\d+)\]').firstMatch(description ?? '')?.group(1);
     final hint = switch (code) {
-      'clientConfigurationError' || 'providerConfigurationError' =>
-        'غالبًا الـ Android client في Google Cloud ناقص أو الـ SHA-1 بتاعه غلط.',
       'uiUnavailable' => 'جوجل مقدرش يفتح اختيار الحساب على الموبايل ده.',
       'interrupted' => 'الدخول اتقطع، جرّب تاني.',
-      'canceled' =>
-        'جوجل قفل قبل ما يظهر الحسابات: غالبًا الـ SHA-1 أو اسم الباكدج في الـ Android client مش مطابق، أو الـ client لسه جديد (استنى شوية).',
-      _ => 'جرّب تاني، ولو فضلت ابعت الرسالة دي.',
+      _ => 'جرّب تاني كمان شوية.',
     };
-    final details = (description == null || description.trim().isEmpty) ? '' : '\n${description.trim()}';
-    final id = kGoogleServerClientId.length > 16 ? '${kGoogleServerClientId.substring(0, 16)}…' : kGoogleServerClientId;
-    return 'مقدرناش ندخل بجوجل. $hint\n(Google: $code$details · client $id)\nSHA-1 بتاع النسخة دي:\n$appSha1';
+    return 'مقدرناش ندخل بجوجل. $hint\n(كود ${number ?? code})';
   }
 
   /// Forgets the picked account, so the next login asks which one again.
